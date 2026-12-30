@@ -3,6 +3,7 @@ package app.barecord.payload;
 import android.app.AndroidAppHelper;
 import android.app.Application;
 import android.content.res.AssetManager;
+import android.content.res.Resources;
 import de.robv.android.xposed.*;
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 import java.io.File;
@@ -12,6 +13,7 @@ import java.util.WeakHashMap;
 public final class Loader implements IXposedHookZygoteInit, IXposedHookLoadPackage {
     private static String modulePath;
     private static final WeakHashMap<Object, Boolean> attempted = new WeakHashMap<>();
+    private static boolean resourcesHooked;
 
     @Override public void initZygote(StartupParam startup) {
         modulePath = startup.modulePath;
@@ -19,6 +21,7 @@ public final class Loader implements IXposedHookZygoteInit, IXposedHookLoadPacka
 
     @Override public void handleLoadPackage(LoadPackageParam host) {
         if (!Bundle.host(host.packageName, host.processName)) return;
+        hookRepackagedResources(host.packageName);
         try {
             // Concrete ReactInstance delegate in the 359024 merged ARM64 APK.
             Class<?> type = host.classLoader.loadClass("h8.d");
@@ -58,6 +61,33 @@ public final class Loader implements IXposedHookZygoteInit, IXposedHookLoadPacka
             XposedBridge.log("Barecord: delegate hooks installed");
         } catch (Throwable failure) {
             XposedBridge.log("Barecord: delegate unavailable " + failure.getClass().getName());
+        }
+    }
+
+    private static synchronized void hookRepackagedResources(String hostPackage) {
+        if (resourcesHooked || "com.discord".equals(hostPackage)) return;
+        try {
+            String prefix = hostPackage + ":";
+            XposedHelpers.findAndHookMethod(
+                    Resources.class, "getIdentifier",
+                    String.class, String.class, String.class,
+                    new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam call) {
+                            if (hostPackage.equals(call.args[2])) {
+                                call.args[2] = "com.discord";
+                            }
+                            if (call.args[0] instanceof String) {
+                                String name = (String) call.args[0];
+                                if (name.startsWith(prefix)) {
+                                    call.args[0] = "com.discord:" + name.substring(prefix.length());
+                                }
+                            }
+                        }
+                    });
+            resourcesHooked = true;
+            XposedBridge.log("Barecord: resource package hook installed");
+        } catch (Throwable failure) {
+            XposedBridge.log("Barecord: resource package hook unavailable " + failure.getClass().getName());
         }
     }
 }

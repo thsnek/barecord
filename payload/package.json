@@ -1,6 +1,6 @@
 {
   "name": "barecord-payload",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "Barecord JS bundle. No plugins, no themes. Targets Discord 359.24 only.",
   "scripts": {
