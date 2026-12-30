@@ -140,3 +140,154 @@ test("You tab keeps settings, unknown icons and hook execution", () => {
   load(wallet);
   assert.equal(wallet.useIsOrbWalletEntryRowShown(), false);
 });
+
+test("About opens from Settings and closes without replacing the existing list", () => {
+  const load = boot();
+  let open = false;
+  const h = (type, props, ...children) => ({type, props, children});
+  load({createElement:h, useMemo(){}, useState:() => [open, v => { open = v; }]});
+  load({View:"view", ScrollView:"scroll", Modal:"modal", Pressable:"button", Text:"text"});
+  const screen = {default: function SettingsOverviewScreen() { return "original"; }};
+  load(screen);
+  const wrapped = screen.default();
+  assert.equal(wrapped.children[1].children[0], "original");
+  const row = wrapped.children[0].type;
+  row().children[0].props.onPress();
+  const modal = row().children[1];
+  assert.equal(modal.type, "modal");
+  assert.match(JSON.stringify(modal), /Messages still go to Discord/);
+  modal.props.onRequestClose();
+  assert.equal(open, false);
+});
+
+const element = (type, props) => ({type, props});
+test("hidden leaf components, real profile fields and app search", () => {
+  const load = boot();
+  const runtime = {jsx:element, jsxs:element};
+  load(runtime);
+  for (const component of [function CheckpointProfileEntrypoint(){}, function OrbWalletEntryRow(){},
+      function ProfileBadgeRows(){}, function GuildTagChiplet(){}, function ChatInputActionButtonGift(){},
+      function UserProfileNote(){}, function UserProfileFrameEditButton(){}, function YouBarNameplate(){},
+      function MessagesItemHappeningNow(){}, function GuildPowerupsChannelRow(){}]) {
+    assert.equal(runtime.jsx(component, {}), null);
+  }
+  for (const component of [function UserProfileEditableTileAvatarButton(){},
+      function UserProfileEditableTileBannerImageButton(){}, function UserProfileEditFormTextField(){},
+      function InThisServerSection(){}, function FrecencySection(){}]) {
+    assert.equal(runtime.jsxs(component, {}).type, component);
+  }
+  function AppLauncherFlashList() {}
+  const data = [{type:3},{type:7}];
+  assert.equal(runtime.jsx(AppLauncherFlashList, {data,ListHeaderComponent:{}}).props.data.length, 0);
+  assert.equal(runtime.jsx(AppLauncherFlashList, {data}).props.data, data);
+});
+
+test("profile keeps page content, custom status and unrelated tabs", () => {
+  const load = boot();
+  const modules = {
+    useProfileTabIndices: (...args) => args, useProfileSectionTabs() {}, getProfileTabSectionIndex: () => 2,
+    useVirtualCurrencyMobileEnabled: () => ({enabled:true}),
+    default: function getRandomCustomStatusPrompt() { return {id: 1, label: () => "stock"}; },
+  };
+  load(modules);
+  assert.equal(modules.useProfileTabIndices(true,true,true).join(), "false,false,false");
+  assert.equal(modules.getProfileTabSectionIndex(), 0);
+  assert.equal(modules.useVirtualCurrencyMobileEnabled().enabled, false);
+  assert.equal(modules.default().id, 1);
+  assert.notEqual(modules.default().label(), "stock");
+  const page = element("Page", {children:"Bio"});
+  const tab = element(function Tabs(){}, {});
+  const tree = element("View", {children:[tab,page]});
+  const profile = {default: function YouScreenUserProfileContent(){return tree;}};
+  load(profile);
+  assert.equal(profile.default().props.children.length, 1);
+  assert.equal(profile.default().props.children[0], page);
+  assert.equal(tree.props.children[0], tab);
+});
+
+test("message menu, login, server creation and server sheet preserve core actions", () => {
+  const load = boot();
+  const list = (...labels) => element("group", {children:labels.map(label => element("row",{label}))});
+  const menu = {default:function LongPressMessageActionSheet(){return list("Bookmark Message","Create Reminder","Report","Copy Text");}};
+  const login = {default:function Login(){return list("Log in with a passkey","Log in");}};
+  const guild = {default:function GuildActionSheetHeader({guild}){return element("header",{guild,children:list("Discoverable","Invite")});}};
+  const buttons = {default:function GuildActionSheetTabItems(){return list("9 Boosts","Notifications");}};
+  const templates = {default:function GuildTemplates(){return element("view", {children:[
+    list("Create a server"), element("group", {children:Array.from({length:6}, () => element(function GuildTemplatesItem(){},{}))}),
+    list("I have an invite link")]});}};
+  for (const module of [menu,login,guild,buttons,templates]) load(module);
+  assert.equal(menu.default().props.children.map(r => r.props.label).join(), "Report,Copy Text");
+  assert.equal(login.default().props.children[0].props.label, "Log in");
+  assert.equal(buttons.default().props.children[0].props.label, "Notifications");
+  assert.equal(templates.default().props.children.length, 2);
+  const original = Object.freeze({banner:"picture",name:"server"});
+  const header = guild.default({guild:original});
+  assert.equal(header.props.guild.banner,null);
+  assert.equal(header.props.guild.name,"server");
+  assert.equal(original.banner,"picture");
+  assert.equal(header.props.children.props.children.length,1);
+});
+
+test("only the create-server invite step uses the existing completion callback", () => {
+  const load = boot();
+  const runtime = {jsx:element,jsxs:element};
+  load(runtime);
+  load({useEffect:fn => fn(),createElement:element,useState(){}});
+  let closed = 0;
+  function GuildInvite() {}
+  const props = {closeOnEditInvite:true, onClose(){closed++;}};
+  const next = runtime.jsx(GuildInvite, props);
+  next.type(props);
+  next.type(props);
+  assert.equal(closed,1);
+  assert.equal(runtime.jsx(GuildInvite, {onClose:props.onClose}).type,GuildInvite);
+});
+
+test("late fetch and nested HTTP filter targeted routes without blocking user content", async () => {
+  const context = {};
+  const load = boot(context);
+  const send = () => "sent";
+  context.fetch = send;
+  const HTTP = {get:send,put:send,post:send,patch:send,delete:send};
+  load({HTTP});
+  for (const url of ["/ads/quests","/users/@me/virtual-currency/balance","/quests/123/enroll",
+      "/collectibles-categories/v2","/users/@me/collectibles-purchases","/users/@me/wishlists/2",
+      "/activities/shelf","/premium-marketing/promotions","/storefront/products/skus",
+      "https://cdn.discordapp.com/avatar-decoration-presets/abc.png"]) {
+    assert.equal((await HTTP.post({url})).barecordBlocked,true,url);
+    assert.equal((await context.fetch(url)).barecordBlocked,true,url);
+  }
+  for (const url of ["/channels/1/messages","/discovery/applications/search","/users/@me/profile",
+      "/guilds/1/channels","/auth/login","https://cdn.discordapp.com/avatars/1/orbs.png",
+      "https://example.com/ads/quests"]) assert.equal(context.fetch(url),"sent",url);
+  const assets = {getAvatarDecorationURL:send,getCollectiblesItemAssetUrl:send,getAvatarURL:send};
+  load(assets);
+  assert.equal(assets.getAvatarDecorationURL(),null);
+  assert.equal(assets.getCollectiblesItemAssetUrl(),null);
+  assert.equal(assets.getAvatarURL(),"sent");
+});
+
+test("quest action rejects enrollment locally and unrelated actions still run", async () => {
+  const load = boot();
+  let calls = 0;
+  const actions = {QuestEnrollmentResultType:{UNKNOWN_ERROR:"unknown_error"},
+    enrollInQuest(){calls++;}, sendHeartbeat(){calls++;}};
+  load(actions);
+  assert.equal((await actions.enrollInQuest("example")).type,"unknown_error");
+  assert.equal(calls,0);
+  actions.sendHeartbeat();
+  assert.equal(calls,1);
+});
+
+test("profile pager is Main only without changing other measured lists", () => {
+  const load = boot();
+  const tabs = {useMeasuredTabItems: items => items};
+  const items = ["Main","Activity","Wishlist"];
+  const profile = {default:function YouScreenUserProfileContent(){
+    return element("page", {items:tabs.useMeasuredTabItems(items)});
+  }};
+  load(tabs);
+  load(profile);
+  assert.equal(profile.default().props.items.join(), "Main");
+  assert.equal(tabs.useMeasuredTabItems(items),items);
+});

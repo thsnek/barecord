@@ -19,8 +19,8 @@ settings lists, user stores and brand tokens. The APK contains the strings
 getSettingScreens, getSettingListSearchResultItems, trackImpression and
 BRAND_500. Export locations, writable properties, row IDs, return shapes
 and startup timing remain unconfirmed. Unknown shapes may leave stock
-behavior in place. The accent defaults on. The settings toggle, About/FAQ,
-auth, chat, status and profile screen hooks are still pending.
+behavior in place. The accent defaults on. A toggle and full FAQ
+are still pending.
 
 The network filters cover selected routes and named feature events only.
 They cannot guarantee tracker removal. Native SDKs, alternate transports,
@@ -73,3 +73,45 @@ separate selected background and border tokens. The You tab filter relies
 on English labels and the memoized YouScreenNavIcon name. These are UI
 changes only. Test the main settings list, settings search, the You tab and
 Advanced again. Keep Settings and privacy controls accessible.
+
+### Third device build (0.1.2)
+
+The 0.1.1 screenshots showed the Settings shortcut alone and the payment
+section gone. Activity, Wishlist, Checkpoint, Orbs and badges remained.
+This build targets those elements and the main profile pager. It adds
+a dark About Barecord row and modal to Settings using React Native.
+It also filters chat and profile actions, guild creation prompts, app
+discovery, quest enrollment, selected API paths and decoration URL builders.
+These changes have host-side fixture tests only. Some buttons use English
+labels. The About row requires React and React Native exports to resolve.
+
+For a phone test, embed the new debug module with LSPatch in a fresh
+copy of the pinned original. Check Settings → About Barecord, Android
+Back, the You screen and horizontal swiping. Check profile editing, status,
+the message composer, long press, server settings and the apps picker.
+Verify Recents, In This Server, search and bot commands. The post-create
+hook calls the existing completion handler. Discord chooses the default
+channel. A channel named #general is not guaranteed. Student Hub, server
+recommendations, limited-time offers and upsells can have other entry points.
+
+### Optional local manifest preparation
+
+Embedding the module alone cannot remove permissions from Android's
+manifest. For the supplied merged 359024 ARM64 APK only, use Python 3 and
+Android Build Tools 35 on Linux before LSPatch. From this directory run
+
+```sh
+export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+python3 tools/prepare.py original.apk unsigned.apk
+apksigner sign --ks dist/android/debug.keystore --ks-pass pass:android --out local-input.apk unsigned.apk
+apksigner verify local-input.apk
+aapt dump permissions local-input.apk
+```
+
+This uses the local debug key created by loader/build.sh. Keep the
+original and your signing keys. Use local-input.apk only for a separate
+LSPatch test. Re-signing changes the app identity and can prevent updates
+or login. Never distribute the modified Discord APK. Check permissions
+again after patching. The script removes five permission declarations
+(AD_ID, attribution and Play, Samsung and Huawei referrers). It leaves
+SDKs and push messaging alone. LSPatch on this input is untested.

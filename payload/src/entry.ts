@@ -1,3 +1,6 @@
+import { installAbout } from "./hooks/about.ts";
+import { installSurfaces } from "./hooks/surfaces.ts";
+import { installStatusHooks } from "./hooks/status.ts";
 import { installProfileHooks } from "./hooks/profile.ts";
 import { initMetro } from "./metro.ts";
 import { installAccentHooks } from "./hooks/accent.ts";
@@ -9,6 +12,9 @@ try {
   if (initMetro()) {
     installNetworkHooks();
     installSettingsHooks();
+    installAbout();
+    installSurfaces();
+    installStatusHooks();
     installProfileHooks();
     installAccentHooks();
     installDecorationHooks();

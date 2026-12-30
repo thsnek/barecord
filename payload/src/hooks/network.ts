@@ -14,15 +14,22 @@ export function pathnameOf(input: unknown): string {
   return relative.replace(/^\/?api\/(?:v\d+\/)?/, "/");
 }
 
+// Anchored to first-party API resources. In particular, do not match
+// /channels/.../messages, /discovery/applications/search, or arbitrary CDNs.
+const feature = /^\/?(?:users\/(?:@me|\d+)\/)?(?:ads|quests?|orbs|virtual-currency|collectibles?(?:-shop|-products|-marketing|-categories|-purchases|-collection-sequenced-offers)?|checkpoint|wishlists?|shop|storefronts?|avatar-decoration-presets|profile-effects|profile-frames|nameplates|claim-premium-collectibles-product)(?:\/|$)/;
+const discovery = /^\/?(?:media\/v1\/collectibles-shop|discovery\/(?:quests|applications\/categories|servers)|activities\/shelf|applications\/trending|premium-marketing\/promotions|store\/browse)(?:\/|$)/;
+const decorationAsset = /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/(?:media\/v1\/collectibles-shop|clan-badges|avatar-decoration-presets|assets\/collectibles|collectibles|profile-effects|profile-frames|nameplates)\//;
+
 export function isBlockedUrl(url: unknown): boolean {
   try {
-    return /^\/?(?:users\/(?:@me|\d+)\/)?(?:quests?|orbs|collectibles?|checkpoint|wishlist|shop|storefront)(?:\/|$)/.test(pathnameOf(url));
+    const path = pathnameOf(url);
+    return feature.test(path) || discovery.test(path) || decorationAsset.test(path);
   } catch { return false; }
 }
 
 // Analytics/science events for killed features are dropped by name.
 // Login/session/app events never match these words.
-const BLOCKED_EVENT_WORDS = ["quest", "orb", "collectible", "shop", "checkpoint", "wishlist"];
+const BLOCKED_EVENT_WORDS = ["quest", "orb", "collectible", "shop", "checkpoint", "wishlist", "ad", "sponsored"];
 export function isBlockedAnalyticsEvent(name: unknown): boolean {
   try {
     const n = String(name ?? "").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z]+/);
@@ -36,10 +43,10 @@ export function isBlockedAnalyticsEvent(name: unknown): boolean {
 // and marked in PLAN.md.
 export function blockedApiResult(url: unknown): any {
   const path = pathnameOf(url);
-  const body: any = path.includes("balance") || path.includes("orbs")
-    ? { balance: 0, orbs: 0 }
-    : path.includes("collectibles") || path.includes("shop") || path.includes("quests")
-      ? { items: [], quests: [], categories: [], products: [] }
+  const body: any = path.includes("balance") || path.includes("orbs") || path.includes("virtual-currency")
+    ? { balance: 0, orbs: 0, total_redeemed: 0 }
+    : path.includes("collectibles") || path.includes("shop") || path.includes("quests") || path.includes("wishlist") || path.includes("storefront")
+      ? { items: [], quests: [], categories: [], products: [], purchases: [], offers: [] }
       : {};
   return { ok: true, status: 200, body, text: JSON.stringify(body), barecordBlocked: true };
 }
@@ -89,23 +96,37 @@ export function wrapApiClient(client: any): boolean {
 }
 
 export function installNetworkHooks(g: any = globalThis): { fetch: boolean; clients: number } {
-  let fetchPatched = false;
-  try {
-    if (typeof g.fetch === "function" && !g.fetch.__barecordWrapped) {
-      const wrapped: any = wrapFetch(g.fetch);
-      wrapped.__barecordWrapped = true;
-      g.fetch = wrapped;
-      fetchPatched = true;
-    }
-  } catch { /* fail-open */ }
-
-  const state = { fetch: fetchPatched, clients: 0 };
+  const state = { fetch: false, clients: 0 };
+  function patchFetch() {
+    try {
+      if (typeof g.fetch === "function" && !g.fetch.__barecordWrapped) {
+        const wrapped: any = wrapFetch(g.fetch);
+        wrapped.__barecordWrapped = true;
+        g.fetch = wrapped;
+        state.fetch = true;
+      }
+    } catch { /* fail-open */ }
+  }
+  patchFetch();
   const analytics = new WeakSet();
+  const quests = new WeakSet();
   onModule(exports => {
+    // React Native may install its fetch polyfill after our prelude.
+    const fetch = Object.getOwnPropertyDescriptor(g, "fetch")?.value;
+    if (typeof fetch === "function" && !fetch.__barecordWrapped) patchFetch();
     for (const cand of [exports, exports.default]) {
       if (!cand) continue;
       try {
+        // Avoid a synthetic successful enrollment even if HTTP is bypassed.
+        if (typeof cand.enrollInQuest === "function" && cand.QuestEnrollmentResultType?.UNKNOWN_ERROR
+            && !quests.has(cand)) {
+          patchInstead(cand, "enrollInQuest", () =>
+            Promise.resolve({type: cand.QuestEnrollmentResultType.UNKNOWN_ERROR}));
+          quests.add(cand);
+        }
         if (wrapApiClient(cand)) state.clients++;
+        const http = Object.getOwnPropertyDescriptor(cand, "HTTP")?.value;
+        if (http && wrapApiClient(http)) state.clients++;
         if (!analytics.has(cand) && typeof cand.track === "function" &&
             typeof cand.trackImpression === "function") {
           patchInstead(cand, "track", (args, orig) => {

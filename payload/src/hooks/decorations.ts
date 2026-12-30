@@ -2,7 +2,7 @@
 // they never render and their assets never download. Permanent, no
 // toggle, per Snek. Pure function is unit tested; store wiring is
 // subscription based and honest about unverified shapes.
-import { onModule, patchAfter } from "../metro.ts";
+import { onModule, patchAfter, patchInstead } from "../metro.ts";
 
 export const DECORATION_FIELDS = [
   "avatar_decoration", "avatarDecoration", "avatar_decoration_data", "avatarDecorationData",
@@ -10,7 +10,7 @@ export const DECORATION_FIELDS = [
   "nameplate", "nameplate_id",
   "display_name_style", "displayNameStyle", "display_name_styles", "displayNameStyles",
   "collectibles", "profile_frame", "profileFrame",
-  "primary_color", "accent_color", // profile theme colors only when nested under profile theme, see below
+  "profileFrameId", "profile_frame_id", "nameplateId", "avatarDecorationId",
 ];
 
 // Strip in place, return same object. Theme colors are only removed
@@ -20,7 +20,6 @@ export function stripDecorations<T>(obj: T, depth = 0): T {
   if (!obj || typeof obj !== "object" || depth > 4) return obj;
   const rec: any = obj as any;
   for (const field of DECORATION_FIELDS) {
-    if (field === "primary_color" || field === "accent_color") continue;
     if (field in rec) rec[field] = null;
   }
   for (const key of ["profile_theme", "profileTheme"]) {
@@ -35,7 +34,18 @@ export function stripDecorations<T>(obj: T, depth = 0): T {
 const USER_GETTERS = ["getUser", "getCurrentUser", "getProfile", "getMember"];
 export function installDecorationHooks(): { patched: string[] } {
   const patched: string[] = [];
+  const seen = new WeakSet();
   onModule((exports: any) => {
+    // Match the native "asset absent" results before an image loader can
+    // request the URL. Regular avatars and user banners have separate APIs.
+    if (!seen.has(exports)) {
+      seen.add(exports);
+      for (const key of ["getCollectiblesItemAssetUrl", "getAvatarDecorationURL", "getGuildTagBadgeUrl"]) {
+        if (typeof exports[key] === "function") {
+          patchInstead(exports, key, () => key === "getGuildTagBadgeUrl" ? undefined : null);
+        }
+      }
+    }
     for (const cand of [exports, exports?.default]) {
       if (!cand || typeof cand !== "object" || cand.__barecordDecoWrapped) continue;
       const getters = USER_GETTERS.filter((g) => typeof cand[g] === "function");
