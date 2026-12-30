@@ -4,11 +4,13 @@
   "private": true,
   "description": "Barecord JS bundle. No plugins, no themes. Targets Discord 359.24 only.",
   "scripts": {
-    "build": "esbuild src/entry.ts --bundle --outfile=dist/barecord.js && hermesc -emit-binary -out dist/barecord.bundle dist/barecord.js"
+    "build": "esbuild src/entry.ts --bundle --target=es2017 --outfile=dist/barecord.js && node compile.cjs",
+    "test": "tsc --noEmit --allowImportingTsExtensions --target es2020 src/entry.ts && npm run build && node --test test/*.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.20.2",
-    "hermes-compiler": "^0.17.0",
+    "hermes-compiler": "250829098.0.19",
     "typescript": "^5.8.3"
-  }
+  },
+  "type": "module"
 }

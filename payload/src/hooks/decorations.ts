@@ -5,10 +5,10 @@
 import { onModule, patchAfter } from "../metro.ts";
 
 export const DECORATION_FIELDS = [
-  "avatar_decoration", "avatarDecoration", "avatar_decoration_data",
-  "profile_effect", "profileEffect", "profile_effect_id",
+  "avatar_decoration", "avatarDecoration", "avatar_decoration_data", "avatarDecorationData",
+  "profile_effect", "profileEffect", "profile_effect_id", "profileEffectId",
   "nameplate", "nameplate_id",
-  "display_name_style", "displayNameStyle", "display_name_styles",
+  "display_name_style", "displayNameStyle", "display_name_styles", "displayNameStyles",
   "collectibles", "profile_frame", "profileFrame",
   "primary_color", "accent_color", // profile theme colors only when nested under profile theme, see below
 ];
@@ -23,7 +23,7 @@ export function stripDecorations<T>(obj: T, depth = 0): T {
     if (field === "primary_color" || field === "accent_color") continue;
     if (field in rec) rec[field] = null;
   }
-  for (const key of ["profile_theme", "profileTheme", "theme"]) {
+  for (const key of ["profile_theme", "profileTheme"]) {
     if (rec[key] && typeof rec[key] === "object") rec[key] = null;
   }
   for (const key of ["user", "profile", "member", "author"]) {

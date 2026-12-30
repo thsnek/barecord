@@ -67,7 +67,7 @@ export function patchBefore(obj: any, key: string, fn: (args: any[]) => any[] | 
   if (typeof orig !== "function") return () => {};
   obj[key] = function (...args: any[]) {
     let next = args;
-    try { next = fn(args) ?? args; } catch { next = args; }
+    try { const changed = fn(args); if (Array.isArray(changed)) next = changed; } catch { next = args; }
     return orig.apply(this, next);
   };
   return () => { obj[key] = orig; };
@@ -87,41 +87,75 @@ export function patchInstead(obj: any, key: string, fn: (args: any[], orig: Func
   const orig = obj[key];
   if (typeof orig !== "function") return () => {};
   obj[key] = function (...args: any[]) {
-    try { return fn(args, orig.bind(this)); }
-    catch { return orig.apply(this, args); }
+    // A throwing request must never be dispatched twice.
+    let called = false;
+    try {
+      return fn(args, (...next: any[]) => {
+        called = true;
+        return orig.apply(this, next);
+      });
+    } catch (error) {
+      if (called) throw error;
+      return orig.apply(this, args);
+    }
   };
   return () => { obj[key] = orig; };
 }
 
-// Hook Metro itself. Safe to call when window.modules is absent (tests,
-// or a Discord build that changed shape): returns false, boot continues.
+// Observe completion without requiring lazy modules or delaying startup.
+function observe(factory: Function, id: number) {
+  return function (this: unknown, ...args: any[]) {
+    const result = factory.apply(this, args);
+    try { _registerModule(id, args[4]?.exports); } catch { /* opaque export */ }
+    return result;
+  };
+}
+
+function wrapDefine(define: Function) {
+  return function (this: unknown, ...args: any[]) {
+    if (typeof args[0] === "function" && typeof args[1] === "number") {
+      args[0] = observe(args[0], args[1]);
+    }
+    return define.apply(this, args);
+  };
+}
+
 export function initMetro(g: any = globalThis): boolean {
   if (installed) return true;
-  const modules = g?.modules;
-  if (!modules || typeof modules !== "object") return false;
   try {
-    for (const key of Object.keys(modules)) {
-      const id = Number(key);
-      const mod = modules[key];
-      if (!mod || typeof mod.factory !== "function" || mod.__barecordWrapped) continue;
-      const origFactory = mod.factory;
-      mod.__barecordWrapped = true;
-      mod.factory = function (...args: any[]) {
-        const result = origFactory.apply(this, args);
+    const modules = g.modules;
+    if (modules && typeof modules === "object") {
+      const entries = modules instanceof Map ? modules.entries() : Object.entries(modules);
+      for (const [key, mod] of entries) {
         try {
-          // Metro factory args: (global, require, importDefault, importAll,
-          // moduleObject, exports). Shape verified in Revenge internals.
-          const moduleObject = args[4];
-          if (moduleObject?.exports) _registerModule(id, moduleObject.exports);
-        } catch { /* fail-open */ }
-        return result;
-      };
+          const id = Number(key);
+          if (!Number.isInteger(id)) continue;
+          if (mod.isInitialized) _registerModule(id, mod.publicModule?.exports ?? mod.exports);
+          else if (typeof mod.factory === "function") mod.factory = observe(mod.factory, id);
+          else continue;
+          installed = true;
+        } catch { /* frozen record */ }
+      }
     }
-    installed = true;
-    return true;
-  } catch {
-    return false;
-  }
+    // Before the Metro prelude, intercept only its first assignment. Restore
+    // an ordinary global immediately, including for unexpected values.
+    if (!("__d" in g)) {
+      Object.defineProperty(g, "__d", {
+        configurable: true,
+        set(value) {
+          Object.defineProperty(g, "__d", {
+            configurable: true, enumerable: true, writable: true,
+            value: typeof value === "function" ? wrapDefine(value) : value,
+          });
+        },
+      });
+      installed = true;
+    } else if (typeof g.__d === "function") {
+      g.__d = wrapDefine(g.__d);
+      installed = true;
+    }
+  } catch { /* unsupported runtime */ }
+  return installed;
 }
 
 export function _registrySize(): number { return registry.size; }

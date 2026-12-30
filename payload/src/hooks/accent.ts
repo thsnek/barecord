@@ -6,46 +6,32 @@ import { onModule } from "../metro.ts";
 
 export const BROWN = "#795548";
 export const TAN = "#d8b496";
-const BLURPLE_VALUES = new Set(["#5865f2", "5865f2", "#5865F2", "rgb(88, 101, 242)"]);
-
 export function replaceBlurpleValue(value: unknown): unknown {
-  if (typeof value === "string" && BLURPLE_VALUES.has(value.trim())) return BROWN;
-  return value;
+  return typeof value === "string" && /^(#?5865f2|rgb\(88,\s*101,\s*242\))$/i.test(value.trim())
+    ? BROWN : value;
 }
 
-// Walk a token object: keys mentioning blurple/brand/primary get brown,
-// any string value that is exactly blurple becomes brown.
-export function applyAccentTokens<T>(tokens: T, depth = 0): T {
-  if (!tokens || typeof tokens !== "object" || depth > 5) return tokens;
-  const rec: any = tokens as any;
-  for (const key of Object.keys(rec)) {
-    const v = rec[key];
-    if (typeof v === "string") {
-      if (BLURPLE_VALUES.has(v.trim()) || /blurple/i.test(key)) rec[key] = BROWN;
-    } else if (v && typeof v === "object") {
-      applyAccentTokens(v, depth + 1);
-    }
+// Never serialize or recursively walk arbitrary Metro exports.
+export function applyAccentTokens<T>(tokens: T): T {
+  if (!tokens || typeof tokens !== "object") return tokens;
+  for (const key of ["BLURPLE", "BRAND_500", "BRAND_PRIMARY", "brand500"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(tokens, key);
+    if (!descriptor?.writable) continue;
+    const value = replaceBlurpleValue(descriptor.value);
+    if (value !== descriptor.value) Reflect.set(tokens, key, value);
   }
   return tokens;
 }
 
-export function installAccentHooks(enabled = true): { applied: number } {
-  const state = { applied: 0 };
-  if (!enabled) return state;
-  onModule((exports: any) => {
-    for (const cand of [exports, exports?.default]) {
-      if (!cand || typeof cand !== "object" || cand.__barecordAccentDone) continue;
-      // Token modules carry BLURPLE or Colors/Theme keys per bundle
-      // strings. Only touch objects that actually contain blurple.
-      try {
-        const json = JSON.stringify(cand);
-        if (json && /5865f2/i.test(json) && json.length < 200000) {
-          applyAccentTokens(cand);
-          cand.__barecordAccentDone = true;
-          state.applied++;
-        }
-      } catch { /* circular or getter-heavy module, skip */ }
+export function installAccentHooks(enabled = true) {
+  if (!enabled) return;
+  onModule(exports => {
+    for (const cand of [exports, exports.default]) {
+      if (!cand) continue;
+      applyAccentTokens(cand);
+      for (const key of ["Colors", "RawColor", "colors"]) {
+        applyAccentTokens(Object.getOwnPropertyDescriptor(cand, key)?.value);
+      }
     }
   });
-  return state;
 }

@@ -1,6 +1,14 @@
-// Barecord entry. Runs in Discord's Hermes runtime before Discord's bundle,
-// injected by the loader. Fail-open: any error here must still boot Discord.
-//
-// TODO (first device test): prove __r hook + metro finder resolve on
-// Discord 359.24 before wiring any kill hooks.
-export {};
+import { initMetro } from "./metro.ts";
+import { installAccentHooks } from "./hooks/accent.ts";
+import { installDecorationHooks } from "./hooks/decorations.ts";
+import { installSettingsHooks } from "./hooks/settings.ts";
+import { installNetworkHooks } from "./hooks/network.ts";
+
+try {
+  if (initMetro()) {
+    installNetworkHooks();
+    installSettingsHooks();
+    installAccentHooks();
+    installDecorationHooks();
+  }
+} catch { /* continue stock startup */ }

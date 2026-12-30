@@ -2,57 +2,22 @@
 // wishlist fetches and enrollment underneath, not just the UI.
 // Fail-open: anything not matched, and any error in matching, goes to
 // the real network. Chat endpoints are never matched (see tests).
-import { findAllByProps, onModule, patchInstead } from "../metro.ts";
+import { onModule, patchInstead } from "../metro.ts";
 
-// Path fragments, matched against the URL pathname only. Query strings
-// and hosts are ignored so CDN/media URLs containing these words in a
-// filename do not get blocked unless the path segment matches.
-const BLOCKED_SEGMENTS = [
-  "quests",
-  "quest",
-  "orbs",
-  "collectibles",
-  "collectible",
-  "checkpoint",
-  "wishlist",
-  "shop",
-  "storefront",
-];
-
-// Endpoints that must always pass even if a segment above appears.
-// Sending/reading messages, auth, gateway, guilds, channels, users.
-const ALLOW_PREFIXES = [
-  "/channels/",
-  "/guilds/",
-  "/auth/",
-  "/gateway",
-  "/users/@me/channels",
-  "/users/@me/guilds",
-  "/users/@me/relationships",
-  "/science", // handled separately by event name, see below
-];
-
-export function pathnameOf(url: unknown): string {
-  try {
-    const raw = typeof url === "string" ? url : (url as any)?.url ?? String(url ?? "");
-    // Discord API client often passes relative paths like "/users/@me/quests".
-    const parsed = new URL(raw, "https://discord.com/api/v9/");
-    return parsed.pathname.toLowerCase();
-  } catch {
-    return "";
-  }
+// The prelude can run before React Native installs URL. Accept relative
+// API routes and explicit Discord API origins only.
+export function pathnameOf(input: unknown): string {
+  const raw = typeof input === "string" ? input : (input as any)?.url;
+  if (typeof raw !== "string") return "";
+  const path = raw.split(/[?#]/, 1)[0].toLowerCase();
+  const relative = path.replace(/^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com(?=\/api\/)/, "");
+  return relative.replace(/^\/?api\/(?:v\d+\/)?/, "/");
 }
 
 export function isBlockedUrl(url: unknown): boolean {
   try {
-    const path = pathnameOf(url);
-    if (!path) return false;
-    if (ALLOW_PREFIXES.some((p) => path.includes(p))) return false;
-    const segments = path.split("/").filter(Boolean);
-    return segments.some((s) => BLOCKED_SEGMENTS.includes(s));
-  } catch {
-    return false; // fail-open
-  }
+    return /^\/?(?:users\/(?:@me|\d+)\/)?(?:quests?|orbs|collectibles?|checkpoint|wishlist|shop|storefront)(?:\/|$)/.test(pathnameOf(url));
+  } catch { return false; }
 }
 
 // Analytics/science events for killed features are dropped by name.
@@ -60,8 +25,8 @@ export function isBlockedUrl(url: unknown): boolean {
 const BLOCKED_EVENT_WORDS = ["quest", "orb", "collectible", "shop", "checkpoint", "wishlist"];
 export function isBlockedAnalyticsEvent(name: unknown): boolean {
   try {
-    const n = String(name ?? "").toLowerCase();
-    return BLOCKED_EVENT_WORDS.some((w) => n.includes(w));
+    const n = String(name ?? "").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z]+/);
+    return BLOCKED_EVENT_WORDS.some((w) => n.includes(w) || n.includes(w + "s"));
   } catch { return false; }
 }
 
@@ -92,7 +57,7 @@ export function wrapFetch(origFetch: Function): Function {
         }
         return Promise.resolve({
           ok: true, status: 200, barecordBlocked: true,
-          json: async () => JSON.parse(body), text: async () => body,
+          json: () => Promise.resolve(JSON.parse(body)), text: () => Promise.resolve(body),
         });
       }
     } catch { /* fail-open */ }
@@ -134,18 +99,22 @@ export function installNetworkHooks(g: any = globalThis): { fetch: boolean; clie
     }
   } catch { /* fail-open */ }
 
-  let clients = 0;
-  const tryWrap = (exports: any) => {
-    for (const cand of [exports, exports?.default]) {
-      try { if (wrapApiClient(cand)) clients++; } catch { /* skip */ }
+  const state = { fetch: fetchPatched, clients: 0 };
+  const analytics = new WeakSet();
+  onModule(exports => {
+    for (const cand of [exports, exports.default]) {
+      if (!cand) continue;
+      try {
+        if (wrapApiClient(cand)) state.clients++;
+        if (!analytics.has(cand) && typeof cand.track === "function" &&
+            typeof cand.trackImpression === "function") {
+          patchInstead(cand, "track", (args, orig) => {
+            if (!isBlockedAnalyticsEvent(args[0])) return orig(...args);
+          });
+          analytics.add(cand);
+        }
+      } catch { /* unsupported or frozen module */ }
     }
-  };
-  for (const m of findAllByProps(...API_METHODS)) tryWrap(m);
-  // Modules that load after us (most of Discord) via subscription.
-  onModule((exports) => {
-    try {
-      if (API_METHODS.every((m) => typeof (exports as any)[m] === "function")) tryWrap(exports);
-    } catch { /* skip */ }
   });
-  return { fetch: fetchPatched, clients };
+  return state;
 }
