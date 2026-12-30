@@ -43,7 +43,10 @@ export function isBlockedAnalyticsEvent(name: unknown): boolean {
 // and marked in PLAN.md.
 export function blockedApiResult(url: unknown): any {
   const path = pathnameOf(url);
-  const body: any = path.includes("balance") || path.includes("orbs") || path.includes("virtual-currency")
+  // The purchases reducer maps response.body directly. The category
+  // reducer reads response.body.categories instead.
+  const body: any = /\/collectibles-purchases\/?$/.test(path) ? []
+    : path.includes("balance") || path.includes("orbs") || path.includes("virtual-currency")
     ? { balance: 0, orbs: 0, total_redeemed: 0 }
     : path.includes("collectibles") || path.includes("shop") || path.includes("quests") || path.includes("wishlist") || path.includes("storefront")
       ? { items: [], quests: [], categories: [], products: [], purchases: [], offers: [] }

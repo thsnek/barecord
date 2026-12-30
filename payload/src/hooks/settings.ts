@@ -4,11 +4,12 @@ import { onModule, patchAfter, patchBefore } from "../metro.ts";
 // labels or substrings (e.g. data usage controls for sponsored content).
 const removed = new Set([
   "PREMIUM", "NITRO", "COLLECTIBLES_SHOP", "QUEST_HOME", "PREMIUM_MANAGE_SUBSCRIPTIONS",
+  "PREMIUM_MANAGE_PLAN", "PREMIUM_PLAN_SELECT", "NITRO_HOME",
   "PREMIUM_GUILD_BOOSTING", "PREMIUM_GIFTING", "GUILD_ROLE_SUBSCRIPTIONS",
   "GUILD_ROLE_SUBSCRIPTION", "PREMIUM_RESTORE_SUBSCRIPTION", "PAYMENT_SETTINGS",
   "SHOP", "QUESTS", "MANAGE_SUBSCRIPTIONS", "SERVER_BOOST", "FAMILY_CENTER",
   "FAMILY_CENTRE", "CLIPS", "PHOENIX", "APP_ICON", "APP_ICONS", "CHANGE_LOG",
-  "WHATS_NEW", "SEND_FEEDBACK",
+  "WHATS_NEW", "SEND_FEEDBACK", "FEEDBACK", "DISCORD_FEED", "UPLOAD_DEBUG_LOGS",
 ]);
 
 function hidden(item: any): boolean {
@@ -21,7 +22,7 @@ export function filterSettings(sections: any) {
   const result = [];
   let changed = false;
   for (const section of sections) {
-    if (hidden(section)) {
+    if (hidden(section) || section?.setting === "SUPPORT") {
       changed = true;
       continue;
     }
@@ -32,7 +33,12 @@ export function filterSettings(sections: any) {
       continue;
     }
     const kept = rows.filter((row: unknown) => !hidden(row));
-    if (kept.length === rows.length) result.push(section);
+    // Retain the registered Support identifier for the native About row.
+    // Search results are flat and must not navigate to the old support target.
+    if (kept.includes("SUPPORT") && kept.includes("ACKNOWLEDGEMENTS")) {
+      changed = true;
+      result.push({...section, label: "About", [field]: kept});
+    } else if (kept.length === rows.length) result.push(section);
     else {
       changed = true;
       if (kept.length) result.push({ ...section, [field]: kept });

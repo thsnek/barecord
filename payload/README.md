@@ -115,3 +115,12 @@ or login. Never distribute the modified Discord APK. Check permissions
 again after patching. The script removes five permission declarations
 (AD_ID, attribution and Play, Samsung and Huawei referrers). It leaves
 SDKs and push messaging alone. LSPatch on this input is untested.
+
+### 0.1.3 device checks
+
+On Discord 359.24, switch from a server to DMs and back several times.
+Check the server boost goal, Feed, profile overflow menus, attachment tray
+and Edit Profile collectibles warning. Search Settings for Nitro and check
+that Account still appears in search. About Barecord uses the Support row
+near Acknowledgements. Check Android Back closes its details.
+Tests use simulated Metro exports. These changes still need device verification.

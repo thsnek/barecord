@@ -20,13 +20,15 @@ const omit = new Set([
   "GuildTagBadge", "BaseGuildTagChiplet", "GuildTagChiplet", "GuildTag", "VoiceGuildTagChiplet",
   "YouBarNameplate", "Nameplate", "WrappedProfileEffect", "ProfileEffectLayerAndroid",
   "GuildProgressButton", "GuildProgressOverview", "GuildProgressBar", "GuildActionSheetProgress",
-  "GuildPowerupsChannelRow", "GuildProgressActionSheet", "MessagesItemHappeningNow", "HappeningNowStudentHubAddServer",
+  "GuildPowerupsProgressBar", "BoostProgressBarCoachmark", "GuildPowerupsChannelRow", "GuildProgressActionSheet", "MessagesItemHappeningNow", "HappeningNowStudentHubAddServer",
   "QuestDockWithEntranceAnimation", "NoFillQuestDock", "QuestDockWithVisibilityContext",
-  "RecommendationsBanner", "RecommendationAppRow", "LearnMoreAboutAppsSection",
+  "UserProfileApplicationRoleConnectionsCard", "ChatInputActionButtonApps",
+  "GuildFeedBannerContainer", "RecommendationsBanner", "RecommendationAppRow", "LearnMoreAboutAppsSection",
   "GroupDMNitroUpsellBanner", "NitroUpsellButton", "PasswordlessUpsell",
 ]);
 
 const flags = [
+  "useIsAppLauncherEnabled", "getIsAppLauncherEnabled",
   "useShouldDisplayGuildTag", "shouldDisplayGuildTag", "useIsCheckpointEnabled",
   "getIsCheckpointEnabled", "useIsCheckpointCardEnabled", "getIsCheckpointCardEnabled",
   "useIsMobileQuestDockRendered", "useIsMobileQuestDockVisibleToUser",
@@ -41,11 +43,36 @@ function trimProfile(tree: any) {
     nameOf(props.children?.type) === "Tabs");
 }
 
+// FastestList checks React.isValidElement before mounting a row. A null
+// element breaks that check. A real component may safely render nothing.
+function HiddenRow() { return null; }
+
+const hiddenGuildRows = new Set(["guild-premium-progress-bar", "guild-boosts", "@home", "shop", "game-shop"]);
+
+// ContextMenu takes grouped arrays of descriptors, not JSX buttons. Limit
+// the walk to the profile overflow menu, never the menu action callbacks.
+function withoutApps(node: any, depth = 0): any {
+  if (!node || depth > 10) return node;
+  const visit = (child: any) => withoutApps(child, depth + 1);
+  if (Array.isArray(node)) return node.map(visit).filter(item =>
+    item != null && (!Array.isArray(item) || item.length > 0));
+  if (typeof node !== "object") return node;
+  if (node.props) {
+    const props = {...node.props};
+    if (Array.isArray(props.items)) props.items = visit(props.items);
+    if (props.children) props.children = visit(props.children);
+    return {...node, props};
+  }
+  if (/^apps$/i.test(node.label ?? node.title ?? node.text ?? "")) return null;
+  if (Array.isArray(node.items)) return {...node, items: visit(node.items)};
+  return node;
+}
+
 export function installSurfaces() {
   const seen = new WeakSet();
   let react: any;
   const closed = new WeakSet();
-  let renderingYou = false;
+  let renderingProfile = false;
   const mainPages = new WeakMap<any[], any[]>();
   function FinishCreation({onClose}: any) {
     react.useEffect(() => {
@@ -65,14 +92,15 @@ export function installSurfaces() {
         patchInstead(exports, key, (args, render) => {
           const [type, props] = args;
           const name = nameOf(type);
-          if (omit.has(name)) return null;
+          if (omit.has(name) || (name === "UserProfileEditFormButton" && edits.test(props?.label))) {
+            return render(HiddenRow, props?.key == null ? {} : {key: props.key}, ...args.slice(2));
+          }
           // Only the home list has a header containing FrecencySection and
           // InThisServerSection. Search uses its own scroller and row types.
           if (name === "AppLauncherFlashList" && props?.ListHeaderComponent &&
               Array.isArray(props.data) && props.data.some((row: any) => row?.type >= 3 && row.type <= 11)) {
             return render(type, {...props, data: []}, ...args.slice(2));
           }
-          if (name === "UserProfileEditFormButton" && edits.test(props?.label)) return null;
           // Only the post-create callback transitions into the new guild.
           // Leave ordinary invite sheets and manual share links alone.
           if (name === "GuildInvite" && react && props?.onClose?.name === "onClose"
@@ -83,11 +111,18 @@ export function installSurfaces() {
         });
       }
     }
+    // Discord uses the disabled flag to leave the card out of the data
+    // model entirely, so scrolling offsets and DM hit targets stay aligned.
+    const cards = exports.HappeningNowCardsDisabled;
+    if (typeof cards?.useSetting === "function" && !seen.has(cards)) {
+      patchAfter(cards, "useSetting", () => true);
+      seen.add(cards);
+    }
     // This hook also measures other users' pages and the profile editor.
-    // Narrow the input only while the You screen is rendering synchronously.
+    // Narrow the input only while a profile screen is rendering synchronously.
     if (typeof exports.useMeasuredTabItems === "function") {
       patchBefore(exports, "useMeasuredTabItems", ([items, ...rest]) => {
-        if (!renderingYou || !Array.isArray(items) || items.length < 2) return;
+        if (!renderingProfile || !Array.isArray(items) || items.length < 2) return;
         if (!mainPages.has(items)) mainPages.set(items, items.slice(0, 1));
         return [mainPages.get(items), ...rest];
       });
@@ -111,15 +146,26 @@ export function installSurfaces() {
         /^server tag$/i.test(p.label ?? p.title ?? p.text ?? "")));
     }
     const component = exports.default;
-    switch (component?.name) {
-      case "YouScreenUserProfileContent":
-        patchInstead(exports, "default", (args, render) => {
-          const previous = renderingYou;
-          renderingYou = true;
+    const memoProfile = component?.type?.name === "UserProfileContent";
+    if (memoProfile || component?.name === "UserProfileContent" || component?.name === "YouScreenUserProfileContent") {
+        const owner = memoProfile ? component : exports;
+        const field = memoProfile ? "type" : "default";
+        patchInstead(owner, field, (args, render) => {
+          const previous = renderingProfile;
+          renderingProfile = true;
           try { return render(...args); }
-          finally { renderingYou = previous; }
+          finally { renderingProfile = previous; }
         });
-        patchAfter(exports, "default", (_, tree) => trimProfile(tree));
+        patchAfter(owner, field, (_, tree) => trimProfile(tree));
+        return;
+    }
+    switch (component?.name) {
+      case "UserProfileOverflowMenu":
+        patchAfter(exports, "default", (_, tree) => withoutApps(tree));
+        break;
+      case "useGuildActionRows":
+        patchAfter(exports, "default", (_, rows) =>
+          Array.isArray(rows) ? rows.filter(id => !hiddenGuildRows.has(id)) : rows);
         break;
       case "LongPressMessageActionSheet":
         patchAfter(exports, "default", (_, tree) => cleanMenu(tree));

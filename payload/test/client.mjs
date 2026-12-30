@@ -149,11 +149,21 @@ test("About opens from Settings and closes without replacing the existing list",
   load({View:"view", ScrollView:"scroll", Modal:"modal", Pressable:"button", Text:"text"});
   const screen = {default: function SettingsOverviewScreen() { return "original"; }};
   load(screen);
-  const wrapped = screen.default();
-  assert.equal(wrapped.children[1].children[0], "original");
-  const row = wrapped.children[0].type;
-  row().children[0].props.onPress();
-  const modal = row().children[1];
+  assert.equal(screen.default(), "original");
+  function TableRow() {}
+  TableRow.Arrow = "arrow";
+  TableRow.Icon = "icon";
+  load({TableRow, TableRowGroup:"group", CircleInformationIcon:"info"});
+  const renderer = {renderSettingItem: item => item.setting};
+  load(renderer);
+  assert.equal(renderer.renderSettingItem({setting:"ACCOUNT"}), "ACCOUNT");
+  const slot = renderer.renderSettingItem({setting:"SUPPORT", start:true, end:false});
+  const row = slot.type(slot.props);
+  assert.equal(row.type,TableRow);
+  assert.equal(row.props.label,"About Barecord");
+  assert.equal(row.props.start,true);
+  row.props.onPress();
+  const modal = slot.type(slot.props).children[1];
   assert.equal(modal.type, "modal");
   assert.match(JSON.stringify(modal), /Messages still go to Discord/);
   modal.props.onRequestClose();
@@ -169,7 +179,9 @@ test("hidden leaf components, real profile fields and app search", () => {
       function ProfileBadgeRows(){}, function GuildTagChiplet(){}, function ChatInputActionButtonGift(){},
       function UserProfileNote(){}, function UserProfileFrameEditButton(){}, function YouBarNameplate(){},
       function MessagesItemHappeningNow(){}, function GuildPowerupsChannelRow(){}]) {
-    assert.equal(runtime.jsx(component, {}), null);
+    const hidden = runtime.jsx(component, {});
+    assert.equal(typeof hidden.type, "function");
+    assert.equal(hidden.type(), null);
   }
   for (const component of [function UserProfileEditableTileAvatarButton(){},
       function UserProfileEditableTileBannerImageButton(){}, function UserProfileEditFormTextField(){},
@@ -290,4 +302,91 @@ test("profile pager is Main only without changing other measured lists", () => {
   load(profile);
   assert.equal(profile.default().props.items.join(), "Main");
   assert.equal(tabs.useMeasuredTabItems(items),items);
+});
+
+test("DM FastestList gets one keyed element and the card setting stays local", () => {
+  const load = boot();
+  const cards = {useSetting: () => false, getSetting: () => false};
+  load({HappeningNowCardsDisabled: cards});
+  assert.equal(cards.useSetting(),true);
+  assert.equal(cards.getSetting(),false);
+  const marker = Symbol("React element");
+  const jsx = (type, props, key) => ({type, props, key, $$typeof:marker});
+  const runtime = {jsx,jsxs:jsx};
+  load(runtime);
+  function fastestListChildJSX(row) {
+    if (row?.$$typeof !== marker) throw Error("Must return a single child element.");
+    return row;
+  }
+  const row = fastestListChildJSX(runtime.jsx({type:function MessagesItemHappeningNow(){}}, {}, "cards"));
+  assert.equal(row.key,"cards");
+  assert.equal(row.type(),null);
+  function PrivateChannelItemInner() {}
+  assert.equal(fastestListChildJSX(runtime.jsx(PrivateChannelItemInner, {})).type,PrivateChannelItemInner);
+});
+
+test("boost goal and guild feed removed before channel list measurement", () => {
+  const rows = Object.freeze(["guild-premium-progress-bar","guild-boosts","@home","browse-channels","favorites","mod"]);
+  const guild = {default:function useGuildActionRows(){return rows;}};
+  boot()(guild);
+  assert.deepEqual(guild.default(),["browse-channels","favorites","mod"]);
+  assert.equal(rows.length,6);
+});
+
+test("collectible purchases can map an empty body while categories stay wrapped", async () => {
+  const g = {fetch(){throw Error("unexpected network");}};
+  boot(g);
+  const purchases = await (await g.fetch("/users/@me/collectibles-purchases?country=GB")).json();
+  assert.equal(purchases.map(x=>x).length,0);
+  assert.equal((await (await g.fetch("/collectibles-categories/v2")).json()).categories.length,0);
+});
+
+test("profile overflow preserves safety actions and ordinary context menus", () => {
+  const load = boot();
+  const groups = [[{label:"Copy User Info"},{label:"Apps"}],[{label:"Ignore"}],[{label:"Block"},{label:"Report User Profile"}]];
+  const menu = element("View",{children:element("ContextMenu",{items:groups})});
+  const profile = {default:function UserProfileOverflowMenu(){return menu;}};
+  load(profile);
+  const result = profile.default().props.children.props.items;
+  assert.equal(result.flat().map(x=>x.label).join(","),"Copy User Info,Ignore,Block,Report User Profile");
+  assert.equal(groups[0].length,2);
+  const keyboard = {useIsAppLauncherEnabled:()=>true,getIsAppLauncherEnabled:()=>true, getMediaKeyboardDefault:()=>"photos"};
+  load(keyboard);
+  assert.equal(keyboard.useIsAppLauncherEnabled(),false);
+  assert.equal(keyboard.getIsAppLauncherEnabled(),false);
+  assert.equal(keyboard.getMediaKeyboardDefault(),"photos");
+});
+
+test("other profiles keep Main and remove activity tabs", () => {
+  const load = boot();
+  const tabs = {useMeasuredTabItems: items => items};
+  load(tabs);
+  const profile = {default:{type:function UserProfileContent(){
+    return element("profile",{children:[element(function Tabs(){},{}),element("pager",{items:tabs.useMeasuredTabItems(["Main","Activity"])})]});
+  }}};
+  load(profile);
+  const children = profile.default.type().props.children;
+  assert.equal(children.length,1);
+  assert.equal(children[0].props.items.join(),"Main");
+});
+
+test("support section becomes About and preserves acknowledgements", () => {
+  const renderer = {toSettingListItems:list=>list.sections,getSettingListSearchResultItems:()=>[{setting:"SUPPORT"},{setting:"ACKNOWLEDGEMENTS"}]};
+  boot()(renderer);
+  const sections = renderer.toSettingListItems({sections:[{label:"Feedback & Support",settings:["SUPPORT","UPLOAD_DEBUG_LOGS","ACKNOWLEDGEMENTS","SEND_FEEDBACK","DISCORD_FEED"]}]});
+  assert.equal(sections[0].label,"About");
+  assert.equal(sections[0].settings.join(),"SUPPORT,ACKNOWLEDGEMENTS");
+  assert.equal(renderer.getSettingListSearchResultItems().length,1);
+});
+
+test("Manage Nitro and plan selection stay out of both Settings search paths", () => {
+  const account = {setting:"ACCOUNT"};
+  const results = () => [{setting:"PREMIUM_MANAGE_PLAN"}, account, {setting:"PREMIUM_PLAN_SELECT"}, {setting:"NITRO_HOME"}];
+  const search = {getSettingListSearchResultItems:results, getScoredSettingListSearchResultItems:results};
+  boot()(search);
+  for (const getResults of Object.values(search)) {
+    const rows = getResults();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0], account);
+  }
 });
