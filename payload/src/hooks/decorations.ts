@@ -40,6 +40,11 @@ export function installDecorationHooks(): { patched: string[] } {
     // request the URL. Regular avatars and user banners have separate APIs.
     if (!seen.has(exports)) {
       seen.add(exports);
+      // The editor watches the blocked purchase request for errors.
+      // Keep Discord's hook sequence intact and leave other toasts alone.
+      if (exports.default?.name === "useCollectiblesPurchasesLoadFailedToast") {
+        patchInstead(exports, "default", (_, render) => render(null));
+      }
       for (const key of ["getCollectiblesItemAssetUrl", "getAvatarDecorationURL", "getGuildTagBadgeUrl"]) {
         if (typeof exports[key] === "function") {
           patchInstead(exports, key, () => key === "getGuildTagBadgeUrl" ? undefined : null);

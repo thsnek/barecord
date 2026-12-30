@@ -244,7 +244,8 @@ test("only the create-server invite step uses the existing completion callback",
   const load = boot();
   const runtime = {jsx:element,jsxs:element};
   load(runtime);
-  load({useEffect:fn => fn(),createElement:element,useState(){}});
+  let ref = {current:false};
+  load({useEffect:fn => fn(),useRef:()=>ref,createElement:element,useState(){}});
   let closed = 0;
   function GuildInvite() {}
   const props = {closeOnEditInviteLink:false, onClose(){closed++;}};
@@ -403,7 +404,8 @@ test("Servers drawer retains the original create and join actions", () => {
 
 test("creation uses Discord's skip callback and restores formatting", () => {
   const load = boot();
-  load({useEffect:fn => fn(),createElement:element,useState(){}});
+  let ref = {current:false};
+  load({useEffect:fn => fn(),useRef:()=>ref,createElement:element,useState(){}});
   const format = () => "prompt";
   const intl = {format};
   load({intl,t:{}});
@@ -415,7 +417,15 @@ test("creation uses Discord's skip callback and restores formatting", () => {
   const step = screen.default({guildTemplate:{}});
   assert.equal(intl.format,format);
   step.type(step.props);
+  const rerender = screen.default({guildTemplate:{}});
+  assert.notEqual(step.props.onClose,rerender.props.onClose);
+  rerender.type(rerender.props);
   assert.equal(skipped,1);
+  // A new server creation must still be able to advance.
+  ref = {current:false};
+  const next = screen.default({guildTemplate:{}});
+  next.type(next.props);
+  assert.equal(skipped,2);
 });
 
 test("privacy only revokes enabled account choices after consent load", async () => {
@@ -437,4 +447,18 @@ test("privacy only revokes enabled account choices after consent load", async ()
   notify();
   await Promise.resolve();
   assert.deepEqual(writes,[["","personalization"],["Quests3PDataOptedOut",true],["PinotMemberOptedOut",true]]);
+});
+
+test("only the collectibles purchase warning sees an absent error", () => {
+  const load = boot();
+  const calls = [];
+  const purchases = {default:function useCollectiblesPurchasesLoadFailedToast(error){calls.push(error);}};
+  const profile = {default:function useProfileSaveFailedToast(error){calls.push(error);}};
+  load(purchases);
+  load(profile);
+  const failure = new Error("failed");
+  purchases.default(null);
+  purchases.default(failure);
+  profile.default(failure);
+  assert.deepEqual(calls,[null,null,failure]);
 });

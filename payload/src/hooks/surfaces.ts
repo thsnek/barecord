@@ -71,13 +71,15 @@ function withoutApps(node: any, depth = 0): any {
 export function installSurfaces() {
   const seen = new WeakSet();
   let react: any, intl: any;
-  const closed = new WeakSet();
   let renderingProfile = false;
   const mainPages = new WeakMap<any[], any[]>();
   function FinishCreation({onClose}: any) {
+    // Discord recreates onSkip as navigation changes. Advance only once
+    // per mounted step, even if React replays the effect.
+    const advanced = react.useRef(false);
     react.useEffect(() => {
-      if (closed.has(onClose)) return;
-      closed.add(onClose);
+      if (advanced.current) return;
+      advanced.current = true;
       onClose();
     }, [onClose]);
     return null;

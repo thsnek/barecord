@@ -6,7 +6,7 @@ const content = [
   "Barecord blocks some tracking, but it's still Discord. Your messages and account data still go to Discord's servers, and some telemetry may still get through. Don't treat Barecord as an anonymous client.",
   "Credits",
   "Made by thsnek. Based on Revenge and Bunny, with the manager forked from Revenge Manager. Thanks to everyone who worked on these projects.",
-  "Barecord 0.1.4 • Discord 359.24",
+  "Barecord 0.1.5 • Discord 359.24",
 ].join("\n\n");
 
 export function installAbout() {
