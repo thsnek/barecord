@@ -1,3 +1,4 @@
+import { installPrivacy } from "./hooks/privacy.ts";
 import { installAbout } from "./hooks/about.ts";
 import { installSurfaces } from "./hooks/surfaces.ts";
 import { installStatusHooks } from "./hooks/status.ts";
@@ -11,6 +12,7 @@ import { installNetworkHooks } from "./hooks/network.ts";
 try {
   if (initMetro()) {
     installNetworkHooks();
+    installPrivacy();
     installSettingsHooks();
     installAbout();
     installSurfaces();

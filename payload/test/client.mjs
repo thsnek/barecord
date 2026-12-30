@@ -143,9 +143,9 @@ test("You tab keeps settings, unknown icons and hook execution", () => {
 
 test("About opens from Settings and closes without replacing the existing list", () => {
   const load = boot();
-  let open = false;
+  let dialog;
   const h = (type, props, ...children) => ({type, props, children});
-  load({createElement:h, useMemo(){}, useState:() => [open, v => { open = v; }]});
+  load({createElement:h, useMemo(){}, useState(){}});
   load({View:"view", ScrollView:"scroll", Modal:"modal", Pressable:"button", Text:"text"});
   const screen = {default: function SettingsOverviewScreen() { return "original"; }};
   load(screen);
@@ -153,7 +153,8 @@ test("About opens from Settings and closes without replacing the existing list",
   function TableRow() {}
   TableRow.Arrow = "arrow";
   TableRow.Icon = "icon";
-  load({TableRow, TableRowGroup:"group", CircleInformationIcon:"info"});
+  load({TableRow, CircleInformationIcon:"info", AlertModal:"discord-alert", AlertActionButton:"action",
+    openAlert(key, node) { dialog = node; }});
   const renderer = {renderSettingItem: item => item.setting};
   load(renderer);
   assert.equal(renderer.renderSettingItem({setting:"ACCOUNT"}), "ACCOUNT");
@@ -163,11 +164,10 @@ test("About opens from Settings and closes without replacing the existing list",
   assert.equal(row.props.label,"About Barecord");
   assert.equal(row.props.start,true);
   row.props.onPress();
-  const modal = slot.type(slot.props).children[1];
-  assert.equal(modal.type, "modal");
-  assert.match(JSON.stringify(modal), /Messages still go to Discord/);
-  modal.props.onRequestClose();
-  assert.equal(open, false);
+  assert.equal(dialog.type, "discord-alert");
+  assert.match(dialog.props.content, /Don't treat Barecord as an anonymous client/);
+  assert.match(dialog.props.content, /Made by thsnek/);
+  assert.equal(dialog.props.actions.props.text, "Close");
 });
 
 const element = (type, props) => ({type, props});
@@ -247,7 +247,7 @@ test("only the create-server invite step uses the existing completion callback",
   load({useEffect:fn => fn(),createElement:element,useState(){}});
   let closed = 0;
   function GuildInvite() {}
-  const props = {closeOnEditInvite:true, onClose(){closed++;}};
+  const props = {closeOnEditInviteLink:false, onClose(){closed++;}};
   const next = runtime.jsx(GuildInvite, props);
   next.type(props);
   next.type(props);
@@ -370,13 +370,13 @@ test("other profiles keep Main and remove activity tabs", () => {
   assert.equal(children[0].props.items.join(),"Main");
 });
 
-test("support section becomes About and preserves acknowledgements", () => {
+test("support section becomes About and hides the removed rows", () => {
   const renderer = {toSettingListItems:list=>list.sections,getSettingListSearchResultItems:()=>[{setting:"SUPPORT"},{setting:"ACKNOWLEDGEMENTS"}]};
   boot()(renderer);
-  const sections = renderer.toSettingListItems({sections:[{label:"Feedback & Support",settings:["SUPPORT","UPLOAD_DEBUG_LOGS","ACKNOWLEDGEMENTS","SEND_FEEDBACK","DISCORD_FEED"]}]});
+  const sections = renderer.toSettingListItems({sections:[{label:"Feedback & Support",settings:["WEB_BROWSER","TYPING_INDICATOR","SUPPORT","UPLOAD_DEBUG_LOGS","ACKNOWLEDGEMENTS","SEND_FEEDBACK","DISCORD_FEED"]}]});
   assert.equal(sections[0].label,"About");
-  assert.equal(sections[0].settings.join(),"SUPPORT,ACKNOWLEDGEMENTS");
-  assert.equal(renderer.getSettingListSearchResultItems().length,1);
+  assert.equal(sections[0].settings.join(),"SUPPORT");
+  assert.equal(renderer.getSettingListSearchResultItems().length,0);
 });
 
 test("Manage Nitro and plan selection stay out of both Settings search paths", () => {
@@ -389,4 +389,52 @@ test("Manage Nitro and plan selection stay out of both Settings search paths", (
     assert.equal(rows.length, 1);
     assert.equal(rows[0], account);
   }
+});
+
+test("Servers drawer retains the original create and join actions", () => {
+  const runtime = {jsx:element, jsxs:element};
+  boot()(runtime);
+  function GuildUpsellList() {}
+  const buttons = element("group", {children:["Create","Join"]});
+  const subheader = element("view", {children:["title","description","templates",buttons,"communities"]});
+  assert.equal(runtime.jsx(GuildUpsellList,{suggestedGuilds:[1],subheader}), buttons);
+  assert.equal(runtime.jsx(GuildUpsellList,{suggestedGuilds:[1]}).type,GuildUpsellList);
+});
+
+test("creation uses Discord's skip callback and restores formatting", () => {
+  const load = boot();
+  load({useEffect:fn => fn(),createElement:element,useState(){}});
+  const format = () => "prompt";
+  const intl = {format};
+  load({intl,t:{}});
+  let skipped = 0;
+  const screen = {default:function CreationIntent(){
+    return intl.format("question",{onSkip(){skipped++;}});
+  }};
+  load(screen);
+  const step = screen.default({guildTemplate:{}});
+  assert.equal(intl.format,format);
+  step.type(step.props);
+  assert.equal(skipped,1);
+});
+
+test("privacy only revokes enabled account choices after consent load", async () => {
+  const load = boot();
+  const writes = [];
+  let notify;
+  const store = {fetchedConsents:false, addChangeListener(fn){notify=fn;},
+    hasConsented:id => id === "personalization"};
+  load({default:store});
+  load({fetchConsents(){},setConsents:(grant,revoke)=>writes.push([grant.join(),revoke.join()])});
+  for (const key of ["DropsOptedOut","Quests3PDataOptedOut","PinotMemberOptedOut","Unrelated"]) {
+    load({[key]:{getSetting:()=>key==="DropsOptedOut",updateSetting:v=>writes.push([key,v])}});
+  }
+  await Promise.resolve();
+  assert.equal(writes.length,0);
+  store.fetchedConsents=true;
+  notify();
+  await Promise.resolve();
+  notify();
+  await Promise.resolve();
+  assert.deepEqual(writes,[["","personalization"],["Quests3PDataOptedOut",true],["PinotMemberOptedOut",true]]);
 });

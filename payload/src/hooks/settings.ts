@@ -3,6 +3,7 @@ import { onModule, patchAfter, patchBefore } from "../metro.ts";
 // MobileUserSettings IDs used by the 359.24 overview. Never match localized
 // labels or substrings (e.g. data usage controls for sponsored content).
 const removed = new Set([
+  "ACKNOWLEDGEMENTS", "TYPING_INDICATOR", "WEB_BROWSER",
   "PREMIUM", "NITRO", "COLLECTIBLES_SHOP", "QUEST_HOME", "PREMIUM_MANAGE_SUBSCRIPTIONS",
   "PREMIUM_MANAGE_PLAN", "PREMIUM_PLAN_SELECT", "NITRO_HOME",
   "PREMIUM_GUILD_BOOSTING", "PREMIUM_GIFTING", "GUILD_ROLE_SUBSCRIPTIONS",
@@ -35,7 +36,7 @@ export function filterSettings(sections: any) {
     const kept = rows.filter((row: unknown) => !hidden(row));
     // Retain the registered Support identifier for the native About row.
     // Search results are flat and must not navigate to the old support target.
-    if (kept.includes("SUPPORT") && kept.includes("ACKNOWLEDGEMENTS")) {
+    if (kept.includes("SUPPORT")) {
       changed = true;
       result.push({...section, label: "About", [field]: kept});
     } else if (kept.length === rows.length) result.push(section);

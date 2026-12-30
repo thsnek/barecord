@@ -124,3 +124,19 @@ and Edit Profile collectibles warning. Search Settings for Nitro and check
 that Account still appears in search. About Barecord uses the Support row
 near Acknowledgements. Check Android Back closes its details.
 Tests use simulated Metro exports. These changes still need device verification.
+
+### 0.1.4 privacy and device checks
+
+This build automatically requests account-wide opt-outs for usage statistics,
+personalization, both sponsored content settings and Discoverable web display.
+When the consent store is ready, Barecord checks the available settings and
+requests each change at most once per session. A later launch can opt out
+again if you re-enable a setting. Discord may reject or restrict changes.
+The switches still display Discord's values. Check them again after restarting
+and on another client. No live account changes were tested during the build.
+
+Check About Barecord opens a readable Discord dialog and closes normally.
+The Android alert serves as a fallback. Check the three removed Settings rows
+and search results. The Servers drawer should keep Create and Join by link.
+Test server naming, skipping the optional question and invite step, and
+opening a manual invite afterward. These paths still need device verification.

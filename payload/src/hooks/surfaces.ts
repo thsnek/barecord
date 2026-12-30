@@ -70,7 +70,7 @@ function withoutApps(node: any, depth = 0): any {
 
 export function installSurfaces() {
   const seen = new WeakSet();
-  let react: any;
+  let react: any, intl: any;
   const closed = new WeakSet();
   let renderingProfile = false;
   const mainPages = new WeakMap<any[], any[]>();
@@ -87,6 +87,7 @@ export function installSurfaces() {
     if (seen.has(exports)) return;
     seen.add(exports);
     if ("useEffect" in exports && "createElement" in exports && "useState" in exports) react = exports;
+    if (!intl && exports.intl?.format && exports.t) intl = exports.intl;
     if (typeof exports.jsx === "function" && typeof exports.jsxs === "function") {
       for (const key of ["jsx", "jsxs"]) {
         patchInstead(exports, key, (args, render) => {
@@ -101,10 +102,21 @@ export function installSurfaces() {
               Array.isArray(props.data) && props.data.some((row: any) => row?.type >= 3 && row.type <= 11)) {
             return render(type, {...props, data: []}, ...args.slice(2));
           }
+          // The Servers drawer embeds templates and discovery inside the
+          // list header. Keep the existing button group and its callbacks.
+          if (name === "GuildUpsellList" && Array.isArray(props?.suggestedGuilds)) {
+            const header = props.subheader;
+            const children = header?.props?.children;
+            const buttons = children?.[3];
+            if (Array.isArray(children) && children.length === 5 &&
+                Array.isArray(buttons?.props?.children) && buttons.props.children.length === 2) {
+              return buttons;
+            }
+          }
           // Only the post-create callback transitions into the new guild.
           // Leave ordinary invite sheets and manual share links alone.
           if (name === "GuildInvite" && react && props?.onClose?.name === "onClose"
-              && "closeOnEditInvite" in props) {
+              && "closeOnEditInviteLink" in props) {
             return render(FinishCreation, props, ...args.slice(2));
           }
           return render(...args);
@@ -176,6 +188,22 @@ export function installSurfaces() {
       case "JoinServer":
         patchAfter(exports, "default", (_, tree) => prune(tree, p =>
           /^(join a student hub|join communities)$/i.test(p.text ?? p.label ?? p.accessibilityLabel ?? "")));
+        break;
+      case "CreationIntent":
+        // Capture the stock skip link while this screen formats its prompt.
+        // Restore the formatter before navigation or any other screen renders.
+        patchInstead(exports, "default", (args, render) => {
+          if (!react || !intl || !args[0]?.guildTemplate) return render(...args);
+          let skip: any;
+          const restore = patchBefore(intl, "format", ([, params]) => {
+            if (params && typeof params === "object") {
+              skip = Object.values(params).find(fn => typeof fn === "function" && fn.name === "onSkip") ?? skip;
+            }
+          });
+          let tree;
+          try { tree = render(...args); } finally { restore(); }
+          return skip ? react.createElement(FinishCreation, {onClose: skip}) : tree;
+        });
         break;
       case "GuildTemplates":
         patchAfter(exports, "default", (_, tree) => prune(tree, p =>
