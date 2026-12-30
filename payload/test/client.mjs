@@ -86,3 +86,10 @@ test("flat settings search results and unknown return types", () => {
   assert.equal(result[0].id, "VOICE");
   assert.equal(settings.getSettingScreens(), opaque);
 });
+
+test("prelude reports execution without requiring a logging bridge", () => {
+  const messages = [];
+  boot({ nativeLoggingHook: message => messages.push(message) });
+  assert.deepEqual(messages, ["Barecord: prelude executed"]);
+  boot({ nativeLoggingHook() { throw Error("not ready"); } });
+});

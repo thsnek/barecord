@@ -1,4 +1,5 @@
 # Barecord payload plan (phase 2)
+> Historical design notes. See README.md for current loader status. The loader is independently written. Current Revenge Xposed uses GPLv3, so the BSD assumption below does not apply to that repository.
 
 Written 2026-12-30. Manager phase 1 is done and device tested. This is the
 Discord payload: the thing the manager downloads and injects. No plugin

@@ -12,3 +12,8 @@ try {
     installDecorationHooks();
   }
 } catch { /* continue stock startup */ }
+
+// A successful native submission alone does not establish JS execution.
+try {
+  (globalThis as any).nativeLoggingHook?.("Barecord: prelude executed", 1);
+} catch { /* Logging may be unavailable before React Native startup. */ }
