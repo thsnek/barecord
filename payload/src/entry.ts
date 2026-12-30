@@ -1,3 +1,4 @@
+import { installProfileHooks } from "./hooks/profile.ts";
 import { initMetro } from "./metro.ts";
 import { installAccentHooks } from "./hooks/accent.ts";
 import { installDecorationHooks } from "./hooks/decorations.ts";
@@ -8,6 +9,7 @@ try {
   if (initMetro()) {
     installNetworkHooks();
     installSettingsHooks();
+    installProfileHooks();
     installAccentHooks();
     installDecorationHooks();
   }

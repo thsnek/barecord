@@ -62,3 +62,14 @@ The hook leaves the stock load in place on synchronous errors. It cannot
 recover from a native crash or guarantee asynchronous script ordering.
 The module path, AndroidAppHelper availability, exact main bundle path,
 and actual injection remain unverified under LSPatch.
+
+### Second device build (0.1.1)
+
+The first patched app reached Advanced on a phone. A selected radio was
+brown and the Developer Mode switch was blue. Nitro remained visible.
+For this build the overview filter targets createList and toSettingListItems
+before section flattening. Search uses the setting field. FormSwitch uses
+separate selected background and border tokens. The You tab filter relies
+on English labels and the memoized YouScreenNavIcon name. These are UI
+changes only. Test the main settings list, settings search, the You tab and
+Advanced again. Keep Settings and privacy controls accessible.

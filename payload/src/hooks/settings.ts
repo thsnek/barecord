@@ -1,32 +1,50 @@
-import { onModule, patchAfter } from "../metro.ts";
+import { onModule, patchAfter, patchBefore } from "../metro.ts";
 
+// MobileUserSettings IDs used by the 359.24 overview. Never match localized
+// labels or substrings (e.g. data usage controls for sponsored content).
 const removed = new Set([
+  "PREMIUM", "NITRO", "COLLECTIBLES_SHOP", "QUEST_HOME", "PREMIUM_MANAGE_SUBSCRIPTIONS",
+  "PREMIUM_GUILD_BOOSTING", "PREMIUM_GIFTING", "GUILD_ROLE_SUBSCRIPTIONS",
+  "GUILD_ROLE_SUBSCRIPTION", "PREMIUM_RESTORE_SUBSCRIPTION", "PAYMENT_SETTINGS",
   "SHOP", "QUESTS", "MANAGE_SUBSCRIPTIONS", "SERVER_BOOST", "FAMILY_CENTER",
-  "FAMILY_CENTRE", "CLIPS", "PHOENIX", "APP_ICON", "WHATS_NEW", "SEND_FEEDBACK",
+  "FAMILY_CENTRE", "CLIPS", "PHOENIX", "APP_ICON", "APP_ICONS", "CHANGE_LOG",
+  "WHATS_NEW", "SEND_FEEDBACK",
 ]);
 
-function identifier(item: any): string {
-  const key = typeof item === "string" ? item : item?.key ?? item?.id;
-  return typeof key === "string" ? key.toUpperCase() : "";
+function hidden(item: any): boolean {
+  const id = typeof item === "string" ? item : item?.setting ?? item?.key ?? item?.id;
+  return typeof id === "string" && removed.has(id.toUpperCase());
 }
 
 export function filterSettings(sections: any) {
   if (!Array.isArray(sections)) return sections;
   const result = [];
+  let changed = false;
   for (const section of sections) {
-    const key = identifier(section);
-    if (key === "PAYMENT_SETTINGS" || removed.has(key)) continue;
+    if (hidden(section)) {
+      changed = true;
+      continue;
+    }
     const field = Array.isArray(section?.settings) ? "settings" : "rows";
     const rows = section?.[field];
     if (!Array.isArray(rows)) {
       result.push(section);
       continue;
     }
-    const kept = rows.filter((row: unknown) => !removed.has(identifier(row)));
+    const kept = rows.filter((row: unknown) => !hidden(row));
     if (kept.length === rows.length) result.push(section);
-    else if (kept.length) result.push({ ...section, [field]: kept });
+    else {
+      changed = true;
+      if (kept.length) result.push({ ...section, [field]: kept });
+    }
   }
-  return result;
+  return changed ? result : sections;
+}
+
+function filterList(list: any) {
+  if (!Array.isArray(list?.sections)) return list;
+  const sections = filterSettings(list.sections);
+  return sections === list.sections ? list : { ...list, sections };
 }
 
 export function installSettingsHooks() {
@@ -34,9 +52,19 @@ export function installSettingsHooks() {
   onModule(exports => {
     for (const candidate of [exports, exports.default]) {
       if (!candidate || seen.has(candidate)) continue;
-      for (const key of ["getSettingScreens", "getSettingListSearchResultItems"]) {
+      if (typeof candidate.createList === "function" && typeof candidate.createRoute === "function"
+          && typeof candidate.createToggle === "function") {
+        patchAfter(candidate, "createList", (_, list) => filterList(list));
+        seen.add(candidate);
+      }
+      // Filter before flattening so header/footer and row positions stay aligned.
+      if (typeof candidate.toSettingListItems === "function") {
+        patchBefore(candidate, "toSettingListItems", ([list, ...rest]) => [filterList(list), ...rest]);
+        seen.add(candidate);
+      }
+      for (const key of ["getSettingListSearchResultItems", "getScoredSettingListSearchResultItems"]) {
         if (typeof candidate[key] !== "function") continue;
-        patchAfter(candidate, key, (_, sections) => filterSettings(sections));
+        patchAfter(candidate, key, (_, items) => filterSettings(items));
         seen.add(candidate);
       }
     }

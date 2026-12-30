@@ -59,9 +59,9 @@ test("feature analytics preserve request and session events", () => {
 
 test("settings keep unknown rows and preserve source", () => {
   const rows = Object.freeze(["ACCOUNT", "SHOP", "DATA_PRIVACY", "UNKNOWN"]);
-  const settings = { getSettingScreens: () => [{key:"PAYMENT_SETTINGS"}, {rows}] };
+  const settings = { toSettingListItems: list => list.sections };
   boot()(settings);
-  const filtered = settings.getSettingScreens();
+  const filtered = settings.toSettingListItems({sections: [{key:"PAYMENT_SETTINGS"}, {rows}]});
   assert.equal(filtered.length, 1);
   assert.deepEqual(filtered[0].rows, ["ACCOUNT", "DATA_PRIVACY", "UNKNOWN"]);
   assert.equal(rows.length, 4);
@@ -92,4 +92,51 @@ test("prelude reports execution without requiring a logging bridge", () => {
   boot({ nativeLoggingHook: message => messages.push(message) });
   assert.deepEqual(messages, ["Barecord: prelude executed"]);
   boot({ nativeLoggingHook() { throw Error("not ready"); } });
+});
+
+test("359.24 overview drops payments before flattening and keeps privacy controls", () => {
+  const load = boot();
+  const builder = { createRoute() {}, createToggle() {}, createList: list => list };
+  const renderer = {
+    toSettingListItems: (list, flag) => [list.sections.flatMap(s => s.settings), flag],
+    getScoredSettingListSearchResultItems: () => [{setting:"QUEST_HOME"}, {setting:"ACCOUNT"}],
+  };
+  load(builder);
+  load(renderer);
+  const list = Object.freeze({ sections: [
+    {settings: ["PREMIUM", "ACCOUNT", "SPONSORED_CONTENT", "DATA_AND_PRIVACY", "CLIPS"]},
+    {settings: ["COLLECTIBLES_SHOP", "QUEST_HOME", "PREMIUM_MANAGE_SUBSCRIPTIONS",
+      "PREMIUM_GUILD_BOOSTING", "PREMIUM_GIFTING", "GUILD_ROLE_SUBSCRIPTIONS", "PREMIUM_RESTORE_SUBSCRIPTION"]},
+    {settings: ["APP_ICONS", "PHOENIX", "ADVANCED", "CHANGE_LOG", "SUPPORT"]},
+  ] });
+  assert.equal(builder.createList(list).sections.length, 2);
+  const [ids, flag] = renderer.toSettingListItems(list, true);
+  assert.equal(flag, true);
+  assert.equal(ids.join(","), "ACCOUNT,SPONSORED_CONTENT,DATA_AND_PRIVACY,ADVANCED,SUPPORT");
+  assert.equal(list.sections.length, 3);
+  assert.equal(renderer.getScoredSettingListSearchResultItems()[0].setting, "ACCOUNT");
+});
+
+test("selected switch tokens only, independent of load order", () => {
+  const load = boot();
+  const hooks = { useToken: () => "#5865F2" };
+  load(hooks);
+  const colors = { SWITCH_BACKGROUND_SELECTED_DEFAULT: {}, SWITCH_BORDER_SELECTED_DEFAULT: {} };
+  load({colors});
+  for (const token of Object.values(colors)) assert.equal(hooks.useToken(token), "#795548");
+  assert.equal(hooks.useToken({}), "#5865F2");
+});
+
+test("You tab keeps settings, unknown icons and hook execution", () => {
+  const load = boot();
+  let calls = 0;
+  const icon = { type: function YouScreenNavIcon() { calls++; return "visible"; } };
+  load({default:icon});
+  for (const label of ["Shop", "Quests", "Nitro"]) assert.equal(icon.type({label}), null);
+  assert.equal(icon.type({label:"Settings"}), "visible");
+  assert.equal(icon.type({}), "visible");
+  assert.equal(calls, 5);
+  const wallet = {useOpenOrbWalletFromYouScreen() {}, useIsOrbWalletEntryRowShown: () => true};
+  load(wallet);
+  assert.equal(wallet.useIsOrbWalletEntryRowShown(), false);
 });
