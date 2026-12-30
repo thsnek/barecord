@@ -1,0 +1,14 @@
+{
+  "name": "barecord-payload",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Barecord JS bundle. No plugins, no themes. Targets Discord 359.24 only.",
+  "scripts": {
+    "build": "esbuild src/entry.ts --bundle --outfile=dist/barecord.js && hermesc -emit-binary -out dist/barecord.bundle dist/barecord.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.20.2",
+    "hermes-compiler": "^0.17.0",
+    "typescript": "^5.8.3"
+  }
+}
