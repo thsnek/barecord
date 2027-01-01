@@ -11,7 +11,7 @@ export function installProfileHooks() {
         const props = args[0];
         const label = props?.label ?? props?.accessibilityLabel;
         const hide = props?.testID !== "you_tab_settings_button" &&
-          typeof label === "string" && /^(quests|shop|nitro)$/i.test(label.trim());
+          typeof label === "string" && /^(quests|shop|nitro|get nitro|try nitro|boost|gifts?|orbs)$/i.test(label.trim());
         const result = render(...args);
         return hide ? null : result;
       });

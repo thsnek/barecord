@@ -11,6 +11,7 @@ export const DECORATION_FIELDS = [
   "display_name_style", "displayNameStyle", "display_name_styles", "displayNameStyles",
   "collectibles", "profile_frame", "profileFrame",
   "profileFrameId", "profile_frame_id", "nameplateId", "avatarDecorationId",
+  "theme_colors", "themeColors", "primary_guild", "primaryGuild", "clan",
 ];
 
 // Strip in place, return same object. Theme colors are only removed

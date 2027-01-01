@@ -112,7 +112,7 @@ test("359.24 overview drops payments before flattening and keeps privacy control
   assert.equal(builder.createList(list).sections.length, 2);
   const [ids, flag] = renderer.toSettingListItems(list, true);
   assert.equal(flag, true);
-  assert.equal(ids.join(","), "ACCOUNT,SPONSORED_CONTENT,DATA_AND_PRIVACY,ADVANCED,SUPPORT");
+  assert.equal(ids.join(","), "ACCOUNT,DATA_AND_PRIVACY,ADVANCED,SUPPORT");
   assert.equal(list.sections.length, 3);
   assert.equal(renderer.getScoredSettingListSearchResultItems()[0].setting, "ACCOUNT");
 });
@@ -462,3 +462,81 @@ test("only the collectibles purchase warning sees an absent error", () => {
   profile.default(failure);
   assert.deepEqual(calls,[null,null,failure]);
 });
+
+test("Google and third-party tracker hosts plus Nitro marketing endpoints are blocked", async () => {
+  const g = { fetch: () => "sent" };
+  vm.runInNewContext(source, g);
+  for (const url of [
+    "https://www.google-analytics.com/g/collect?v=2",
+    "https://analytics.google.com/g/collect",
+    "https://www.googletagmanager.com/gtm.js",
+    "https://app-measurement.com/a",
+    "https://stats.g.doubleclick.net/r/collect",
+    "https://inapps.appsflyersdk.com/api/v6.0/androidevent",
+    "https://o123.ingest.sentry.io/api/1/envelope/",
+    "https://discord.qualtrics.com/jfe/form/SV_123",
+    "https://discord.com/api/v10/users/@me/billing/user-trial-offers",
+    "https://discord.com/api/v10/billing/user-discount-offers",
+    "https://discord.com/api/v10/users/@me/referrals",
+    "https://discord.com/api/v10/premium-marketing/hero",
+    "https://discord.com/api/v10/guilds/12345/powerups",
+    "https://discord.com/api/v10/guilds/12345/role-subscriptions",
+  ]) {
+    assert.equal((await g.fetch(url)).barecordBlocked, true, `expected blocked: ${url}`);
+  }
+  for (const url of [
+    "https://discord.com/api/v10/channels/123/messages",
+    "https://discord.com/api/v10/auth/login",
+    "https://cdn.discordapp.com/avatars/1/abc.png",
+  ]) {
+    assert.equal(g.fetch(url), "sent", `expected allowed: ${url}`);
+  }
+});
+
+test("extra Nitro upsells, Super Reactions, surveys, offer hooks, and theme_colors are stripped", () => {
+  const load = boot();
+  const runtime = { jsx: element, jsxs: element };
+  load(runtime);
+  for (const component of [
+    function EmojiPickerNitroUpsell() {},
+    function SuperReactionUpsell() {},
+    function PremiumGroupInviteBanner() {},
+    function CustomNitroUpsellModal() {},
+    function QualtricsSurveyCard() {},
+    function GiftNitroBanner() {},
+  ]) {
+    const hidden = runtime.jsx(component, {});
+    assert.equal(hidden.type(), null, `expected hidden: ${component.name}`);
+  }
+  // Legitimate chat/profile primitives must stay untouched.
+  for (const component of [function MessageRow() {}, function ChannelList() {}]) {
+    assert.equal(runtime.jsx(component, {}).type, component);
+  }
+  const offers = {
+    useIsNitroUpsellEnabled: () => true,
+    useShowPremiumUpsell: () => true,
+    useUserTrialOffer: () => ({ id: "trial" }),
+    useOutboundPromotions: () => [{ id: "promo" }],
+  };
+  load(offers);
+  assert.equal(offers.useIsNitroUpsellEnabled(), false);
+  assert.equal(offers.useShowPremiumUpsell(), false);
+  assert.equal(offers.useUserTrialOffer(), null);
+  assert.deepEqual([...offers.useOutboundPromotions()], []);
+
+  const menu = {
+    default: function LongPressMessageActionSheet() {
+      return element("group", {
+        children: ["Add Super Reaction", "Copy Text"].map(label => element("row", { label })),
+      });
+    },
+  };
+  load(menu);
+  assert.deepEqual(menu.default().props.children.map(r => r.props.label), ["Copy Text"]);
+
+  const user = { theme_colors: [1, 2], primary_guild: { tag: "CLAN" }, theme: { dark: true } };
+  const store = { getUser: () => user, getCurrentUser: () => user };
+  load(store);
+  assert.deepEqual(store.getUser(), { theme_colors: null, primary_guild: null, theme: { dark: true } });
+});
+

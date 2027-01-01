@@ -1,6 +1,6 @@
 import { prune } from "./elements.ts";
 
-const actions = /^(bookmark message|remove bookmark|create reminder|set reminder|remind me|edit reminder)$/i;
+const actions = /^(bookmark message|remove bookmark|create reminder|set reminder|remind me|edit reminder|add super reaction|super reaction)$/i;
 
 export function cleanMenu(menu: any) {
   const clean = (items: any[]) => items.filter(item =>

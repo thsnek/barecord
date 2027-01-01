@@ -20,12 +20,42 @@ const omit = new Set([
   "GuildTagBadge", "BaseGuildTagChiplet", "GuildTagChiplet", "GuildTag", "VoiceGuildTagChiplet",
   "YouBarNameplate", "Nameplate", "WrappedProfileEffect", "ProfileEffectLayerAndroid",
   "GuildProgressButton", "GuildProgressOverview", "GuildProgressBar", "GuildActionSheetProgress",
-  "GuildPowerupsProgressBar", "BoostProgressBarCoachmark", "GuildPowerupsChannelRow", "GuildProgressActionSheet", "MessagesItemHappeningNow", "HappeningNowStudentHubAddServer",
+  "GuildPowerupsProgressBar", "BoostProgressBarCoachmark", "GuildPowerupsChannelRow", "GuildProgressActionSheet",
+  "MessagesItemHappeningNow", "HappeningNowStudentHubAddServer",
   "QuestDockWithEntranceAnimation", "NoFillQuestDock", "QuestDockWithVisibilityContext",
   "UserProfileApplicationRoleConnectionsCard", "ChatInputActionButtonApps",
   "GuildFeedBannerContainer", "RecommendationsBanner", "RecommendationAppRow", "LearnMoreAboutAppsSection",
   "GroupDMNitroUpsellBanner", "NitroUpsellButton", "PasswordlessUpsell",
+  // Additional Nitro, trial/offer, super reaction, gift, boost, role-sub, and survey slop
+  "NitroUpsellBanner", "NitroUpsellCard", "NitroUpsellModal", "NitroUpsellSheet", "NitroUpsellTooltip",
+  "NitroUpsellHeader", "NitroUpsellFooter", "NitroUpsellRow", "NitroUpsellBadge", "NitroUpsellActionSheet",
+  "PremiumUpsellBanner", "PremiumUpsellCard", "PremiumUpsellModal", "PremiumUpsellSheet", "PremiumUpsellButton",
+  "PremiumUpsellRow", "PremiumUpsellTooltip", "PremiumUpsellActionSheet", "PremiumUpsellCoachmark",
+  "PremiumTrialOfferBanner", "PremiumTrialOfferCard", "PremiumOfferBanner", "PremiumOfferPill",
+  "TrialOfferCard", "TrialOfferBanner", "ExpiringTrialOfferCard", "ReverseTrialBanner", "ReverseTrialOfferCard",
+  "BogoPromotionBanner", "NitroMarketingBanner", "NitroOfferBanner", "NitroTrialBanner", "NitroPerkBanner",
+  "PremiumGroupInviteBanner", "PremiumGroupCard", "PremiumGroupUpsell", "PremiumGroupBanner",
+  "ReferralProgramBanner", "ReferralProgramCard", "ReferralUpsellBanner", "ReferAFriendBanner", "ShareNitroBanner",
+  "ShopMarketingBanner", "ShopUpsellBanner", "CollectiblesUpsellBanner", "CollectiblesShopUpsell",
+  "OrbsUpsellBanner", "OrbsCoachmark",
+  "BurstReactionUpsell", "SuperReactionUpsell", "SuperReactionPickerUpsell", "BurstReactionTooltip",
+  "ToggleSuperReactionButton", "EmojiPickerNitroUpsell", "StickerPickerNitroUpsell",
+  "SoundboardNitroUpsell", "SoundboardUpsellBanner", "FileUploadNitroUpsell", "UploadLimitNitroUpsell",
+  "StreamQualityNitroUpsell", "GoLiveNitroUpsell", "MessageLengthNitroUpsell", "CustomAppIconUpsell",
+  "ThemeNitroUpsell", "ClientThemeNitroUpsell", "ProfileThemeNitroUpsell", "BannerNitroUpsell",
+  "AvatarNitroUpsell", "PerServerProfileNitroUpsell",
+  "GuildRoleSubscriptionUpsell", "GuildRoleSubscriptionBanner", "GuildRoleSubscriptionCard",
+  "RoleSubscriptionUpsell", "ServerSubscriptionUpsell", "GuildBoostUpsell", "GuildBoostBanner",
+  "GuildBoostCard", "ServerBoostUpsell", "BoostUpsellBanner", "GuildPowerupsUpsell",
+  "GuildPowerupsBanner", "GuildPowerupsCard",
+  "GiftButton", "GiftNitroButton", "GiftNitroBanner", "GiftUpsellBanner", "SendGiftButton",
+  "ProfileGiftButton", "ChatInputGiftButton",
+  "QualtricsSurveyCard", "CujSurveyCard", "SentimentSurveyCard", "FeedbackSurveyCard",
+  "InAppReviewPrompt", "RateAppPrompt",
 ]);
+
+// Catch renamed Nitro/monetization/survey upsell components without touching core UI.
+const nitroSlopComponent = /(?:NitroUpsell|PremiumUpsell|PremiumMarketing|TrialOfferCard|TrialOfferBanner|BogoPromotion|OrbsUpsell|ShopUpsell|CollectiblesUpsell|GiftNitro|PremiumAnimatedGift|SuperReactionUpsell|BurstReactionUpsell|RoleSubscriptionUpsell|GuildBoostUpsell|ServerBoostUpsell|GuildPowerups|BoostProgressBar|QuestDock|CheckpointProfile|CheckpointGuilds|OrbWallet|Qualtrics|SentimentSurveyCard|CujSurveyCard|ReferralProgram|PremiumGroup)/;
 
 const flags = [
   "useIsAppLauncherEnabled", "getIsAppLauncherEnabled",
@@ -33,6 +63,16 @@ const flags = [
   "getIsCheckpointEnabled", "useIsCheckpointCardEnabled", "getIsCheckpointCardEnabled",
   "useIsMobileQuestDockRendered", "useIsMobileQuestDockVisibleToUser",
   "useIsEligibleForGuildProgress",
+  "useIsNitroUpsellEnabled", "useShowNitroUpsell", "useHasActiveTrialOffer",
+  "useHasActiveDiscountOffer", "useIsPremiumMarketingEnabled", "useShowPremiumUpsell",
+  "useIsReferralProgramEnabled", "useIsSuperReactionUpsellEnabled",
+  "useIsBurstReactionUpsellEnabled", "useIsGuildPowerupsEnabled",
+  "useShowGuildBoostUpsell", "useIsQualtricsSurveyEnabled", "useShowSurveyCard",
+];
+
+const nullFlags = [
+  "useUserTrialOffer", "useUserDiscountOffer", "usePremiumTrialOffer",
+  "usePremiumDiscountOffer", "useOutboundPromotions",
 ];
 
 const edits = /^(profile theme|avatar decoration|profile effect|profile frame|nameplate|server tag)$/i;
@@ -95,7 +135,8 @@ export function installSurfaces() {
         patchInstead(exports, key, (args, render) => {
           const [type, props] = args;
           const name = nameOf(type);
-          if (omit.has(name) || (name === "UserProfileEditFormButton" && edits.test(props?.label))) {
+          if (omit.has(name) || (typeof name === "string" && nitroSlopComponent.test(name))
+              || (name === "UserProfileEditFormButton" && edits.test(props?.label))) {
             return render(HiddenRow, props?.key == null ? {} : {key: props.key}, ...args.slice(2));
           }
           // Only the home list has a header containing FrecencySection and
@@ -150,6 +191,15 @@ export function installSurfaces() {
     }
     for (const key of flags) {
       if (typeof exports[key] === "function") patchAfter(exports, key, () => false);
+    }
+    const emptyList: any[] = Object.freeze([]) as any;
+    for (const key of nullFlags) {
+      if (typeof exports[key] === "function") {
+        patchInstead(exports, key, (args, orig) => {
+          const result = orig(...args);
+          return Array.isArray(result) ? emptyList : null;
+        });
+      }
     }
     if (typeof exports.useProfileTabIndices === "function" && exports.useProfileSectionTabs) {
       patchBefore(exports, "useProfileTabIndices", () => [false, false, false]);
