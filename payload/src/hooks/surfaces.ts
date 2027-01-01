@@ -26,11 +26,14 @@ const omit = new Set([
   "UserProfileApplicationRoleConnectionsCard", "ChatInputActionButtonApps",
   "GuildFeedBannerContainer", "RecommendationsBanner", "RecommendationAppRow", "LearnMoreAboutAppsSection",
   "GroupDMNitroUpsellBanner", "NitroUpsellButton", "PasswordlessUpsell",
-  // Additional Nitro, trial/offer, super reaction, gift, boost, role-sub, and survey slop
-  "NitroUpsellBanner", "NitroUpsellCard", "NitroUpsellModal", "NitroUpsellSheet", "NitroUpsellTooltip",
-  "NitroUpsellHeader", "NitroUpsellFooter", "NitroUpsellRow", "NitroUpsellBadge", "NitroUpsellActionSheet",
-  "PremiumUpsellBanner", "PremiumUpsellCard", "PremiumUpsellModal", "PremiumUpsellSheet", "PremiumUpsellButton",
-  "PremiumUpsellRow", "PremiumUpsellTooltip", "PremiumUpsellActionSheet", "PremiumUpsellCoachmark",
+  // Additional inline Nitro, trial/offer, super reaction, gift, boost, role-sub, and survey slop.
+  // Never omit *Modal / *Sheet / *ActionSheet content here — hiding a mounted modal's child
+  // leaves its full-screen backdrop open and locks touch input.
+  "NitroUpsellBanner", "NitroUpsellCard", "NitroUpsellTooltip",
+  "NitroUpsellHeader", "NitroUpsellFooter", "NitroUpsellRow", "NitroUpsellBadge",
+  "PremiumUpsellBanner", "PremiumUpsellCard", "PremiumUpsellButton",
+  "PremiumUpsellRow", "PremiumUpsellTooltip", "PremiumUpsellCoachmark",
+  "PremiumUpsellSectionDivider", "PremiumUpsellGradientBackground",
   "PremiumTrialOfferBanner", "PremiumTrialOfferCard", "PremiumOfferBanner", "PremiumOfferPill",
   "TrialOfferCard", "TrialOfferBanner", "ExpiringTrialOfferCard", "ReverseTrialBanner", "ReverseTrialOfferCard",
   "BogoPromotionBanner", "NitroMarketingBanner", "NitroOfferBanner", "NitroTrialBanner", "NitroPerkBanner",
@@ -39,7 +42,7 @@ const omit = new Set([
   "ShopMarketingBanner", "ShopUpsellBanner", "CollectiblesUpsellBanner", "CollectiblesShopUpsell",
   "OrbsUpsellBanner", "OrbsCoachmark",
   "BurstReactionUpsell", "SuperReactionUpsell", "SuperReactionPickerUpsell", "BurstReactionTooltip",
-  "EmojiPickerNitroUpsell", "StickerPickerNitroUpsell",
+  "EmojiPickerNitroUpsell", "StickerPickerPremiumSearchUpsell",
   "SoundboardNitroUpsell", "SoundboardUpsellBanner", "FileUploadNitroUpsell", "UploadLimitNitroUpsell",
   "StreamQualityNitroUpsell", "GoLiveNitroUpsell", "MessageLengthNitroUpsell", "CustomAppIconUpsell",
   "ThemeNitroUpsell", "ClientThemeNitroUpsell", "ProfileThemeNitroUpsell", "BannerNitroUpsell",
@@ -54,10 +57,10 @@ const omit = new Set([
   "InAppReviewPrompt", "RateAppPrompt",
 ]);
 
-// Catch renamed Nitro/monetization/survey leaf UI components without ever
-// matching React Providers, Contexts, Containers, or wrappers with children.
-const nitroSlopComponent = /(?:NitroUpsell|PremiumUpsell|TrialOffer|BogoPromotion|OrbsUpsell|ShopUpsell|CollectiblesUpsell|GiftNitro|SuperReactionUpsell|BurstReactionUpsell|RoleSubscriptionUpsell|GuildBoostUpsell|ServerBoostUpsell|GuildPowerups|BoostProgressBar|QuestDock|CheckpointProfile|CheckpointGuilds|OrbWallet|Qualtrics|SentimentSurvey|CujSurvey|ReferralProgram|PremiumGroup)[A-Za-z0-9_]*(?:Upsell|Banner|Card|Modal|Sheet|Tooltip|Coachmark|Badge|Button|Divider|ProgressBar|Row)$/;
-const SAFE_WRAPPER_RE = /(?:Provider|Context|Wrapper|Boundary|Layout|Screen|Container|Root|Manager|Controller|Navigator)$/;
+// Catch renamed inline Nitro/monetization/survey leaf UI components without ever
+// matching React Providers, Contexts, Modals, Sheets, or wrappers with children.
+const nitroSlopComponent = /(?:NitroUpsell|PremiumUpsell|TrialOffer|BogoPromotion|OrbsUpsell|ShopUpsell|CollectiblesUpsell|GiftNitro|SuperReactionUpsell|BurstReactionUpsell|RoleSubscriptionUpsell|GuildBoostUpsell|ServerBoostUpsell|GuildPowerups|BoostProgressBar|QuestDock|CheckpointProfile|CheckpointGuilds|OrbWallet|Qualtrics|SentimentSurvey|CujSurvey|ReferralProgram|PremiumGroup)[A-Za-z0-9_]*(?:Banner|Card|Tooltip|Coachmark|Badge|Button|Divider|ProgressBar|Row)$/;
+const SAFE_WRAPPER_RE = /(?:Provider|Context|Wrapper|Boundary|Layout|Screen|Container|Root|Manager|Controller|Navigator|Modal|Sheet|Dialog|Popout)$/;
 
 const flags = [
   "useIsAppLauncherEnabled", "getIsAppLauncherEnabled",

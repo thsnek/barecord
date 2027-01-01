@@ -65,9 +65,10 @@ export function findByName(name: string): Exports | undefined {
 export function patchBefore(obj: any, key: string, fn: (args: any[]) => any[] | void): () => void {
   const orig = obj[key];
   if (typeof orig !== "function") return () => {};
-  obj[key] = function (...args: any[]) {
+  obj[key] = function (this: any, ...args: any[]) {
     let next = args;
     try { const changed = fn(args); if (Array.isArray(changed)) next = changed; } catch { next = args; }
+    if (new.target) return Reflect.construct(orig, next, new.target);
     return orig.apply(this, next);
   };
   return () => { obj[key] = orig; };
@@ -76,7 +77,8 @@ export function patchBefore(obj: any, key: string, fn: (args: any[]) => any[] | 
 export function patchAfter(obj: any, key: string, fn: (args: any[], result: any) => any): () => void {
   const orig = obj[key];
   if (typeof orig !== "function") return () => {};
-  obj[key] = function (...args: any[]) {
+  obj[key] = function (this: any, ...args: any[]) {
+    if (new.target) return Reflect.construct(orig, args, new.target);
     const result = orig.apply(this, args);
     try { return fn(args, result) ?? result; } catch { return result; }
   };
@@ -86,7 +88,8 @@ export function patchAfter(obj: any, key: string, fn: (args: any[], result: any)
 export function patchInstead(obj: any, key: string, fn: (args: any[], orig: Function) => any): () => void {
   const orig = obj[key];
   if (typeof orig !== "function") return () => {};
-  obj[key] = function (...args: any[]) {
+  obj[key] = function (this: any, ...args: any[]) {
+    if (new.target) return Reflect.construct(orig, args, new.target);
     // A throwing request must never be dispatched twice.
     let called = false;
     try {

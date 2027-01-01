@@ -502,7 +502,7 @@ test("extra Nitro upsells, Super Reactions, surveys, offer hooks, and theme_colo
     function EmojiPickerNitroUpsell() {},
     function SuperReactionUpsell() {},
     function PremiumGroupInviteBanner() {},
-    function CustomNitroUpsellModal() {},
+    function CustomNitroUpsellBanner() {},
     function QualtricsSurveyCard() {},
     function GiftNitroBanner() {},
   ]) {
@@ -711,16 +711,19 @@ test("emoji picker hides unusable custom emojis for free users and preserves all
   currentUser = { id: "u1", premiumType: 0 };
   assert.deepEqual(menu.default().props.children.map(r => r.props.label), ["Copy Text"]);
 
-  // Nitro banners, purple dividers, and emoji purchase bottom sheets render null via a valid React element
+  // Inline Nitro banners and purple dividers render null via a valid React element
   for (const comp of [
     function EmojiPickerNitroBanner() {},
     function EmojiPickerLockedDivider() {},
-    function EmojiUpsellSheet() {},
+    function PremiumUpsellSectionDivider() {},
+    function PremiumUpsellGradientBackground() {},
   ]) {
     assert.equal(runtime.jsx(comp, {}).type(), null, `expected removed: ${comp.name}`);
   }
   assert.equal(runtime.jsx(function Banner() {}, { title: "Unlock every emoji with Nitro" }).type(), null);
-  assert.equal(runtime.jsx(function Sheet() {}, { title: "Up your emoji game" }).type(), null);
+  // Already-mounted modal/sheet content must NOT be replaced with HiddenRow (prevents invisible touch-blocking backdrop)
+  const mountedModal = function PremiumUpsellModal() {};
+  assert.equal(runtime.jsx(mountedModal, {}).type, mountedModal);
 
   let openedSheet = null;
   const sheetMgr = { openLazy: (_loader, key) => { openedSheet = key; } };
@@ -918,27 +921,34 @@ test("notifications bookmarks/reminders, Add Friends, onboarding skip, empty mes
   assert.equal(vcFlags.useIsEmbeddedActivitiesEnabled(), false);
   assert.equal(vcFlags.useShowActivitiesButton(), false);
 
-  const vcControls = {
-    default: function VoicePanelVoiceControlsButtons() {
-      return element("row", {
-        children: [
-          element("btn", { label: "Mute", icon: "MicrophoneIcon" }),
-          element("btn", { label: "Deafen", icon: "HeadphonesIcon" }),
-          element("btn", { label: "Video", icon: "VideoIcon" }),
-          element("btn", { label: "Soundboard", icon: "SoundboardIcon" }),
-          element("btn", { label: "Activities", icon: "GameControllerIcon" }),
-          element("btn", { label: "Disconnect", icon: "PhoneHangUpIcon" }),
-        ],
-      });
+  const soundboardConfigMod = {
+    default: function useSoundboardConfig() {
+      return { visible: true, disabled: false, handlePress: () => {} };
     },
   };
-  load(vcControls);
-  assert.deepEqual(
-    vcControls.default().props.children.map(b => b.props.label),
-    ["Mute", "Deafen", "Video", "Disconnect"],
-  );
+  load(soundboardConfigMod);
+  assert.equal(soundboardConfigMod.default().visible, false);
+  assert.equal(soundboardConfigMod.default().disabled, true);
+
+  const vcButtonsMod = {
+    DeafenSwitch: () => "deafen",
+    AudioRouteButton: () => "audio",
+    ChatButton: () => "chat",
+    ScreenshareButton: () => "screenshare",
+    SoundboardButton: () => "soundboard",
+    ActivitiesButton: () => "activities",
+    LeaveActivitiesButton: () => "leave-activities",
+  };
+  load(vcButtonsMod);
+  assert.equal(vcButtonsMod.DeafenSwitch(), "deafen");
+  assert.equal(vcButtonsMod.AudioRouteButton(), "audio");
+  assert.equal(vcButtonsMod.ChatButton(), "chat");
+  assert.equal(vcButtonsMod.ScreenshareButton(), "screenshare");
+  assert.equal(vcButtonsMod.SoundboardButton(), null);
+  assert.equal(vcButtonsMod.ActivitiesButton(), null);
+  assert.equal(vcButtonsMod.LeaveActivitiesButton(), null);
   assert.equal(runtime.jsx(function SoundboardButton() {}, {}).type(), null);
-  assert.equal(runtime.jsx(function VoicePanelActivityButton() {}, {}).type(), null);
+  assert.equal(runtime.jsx(function VoicePanelControlsAppLauncher() {}, {}).type(), null);
 });
 
 test("server providers, non-emoji guild categories, and channels named bookmarks/reminders stay intact", () => {
@@ -976,6 +986,103 @@ test("server providers, non-emoji guild categories, and channels named bookmarks
   const reminderChannel = runtime.jsx(function ChannelRow() {}, { label: "reminders", channel: { id: "ch2" } });
   assert.equal(reminderChannel.type.name, "ChannelRow");
 });
+
+test("VC ES6 class constructors never crash and Sticker Picker hides Nitro-locked stickers for free users while preserving Nitro Basic & full Nitro", () => {
+  const load = boot();
+
+  // 1. ES6 class constructors in VoicePanel must be constructible with `new` (no "Class constructor invoked without new")
+  class VoicePanelCardLayoutManager {
+    constructor(channelId) { this.channelId = channelId; }
+  }
+  const vpClassMod = { default: VoicePanelCardLayoutManager };
+  load(vpClassMod);
+  const inst = new vpClassMod.default("vc-1");
+  assert.equal(inst.channelId, "vc-1");
+
+  // 2. Sticker Picker & Search filtering using Discord's native StickerSendability
+  let currentUser = { id: "u1", premiumType: 0 };
+  load({ getCurrentUser: () => currentUser, getUser: () => currentUser });
+
+  const SENDABLE = 0, SENDABLE_WITH_PREMIUM = 1;
+  const sendabilityMod = {
+    StickerSendability: { SENDABLE, SENDABLE_WITH_PREMIUM, NONSENDABLE: 2, SENDABLE_WITH_BOOSTED_GUILD: 3 },
+    getStickerSendability(sticker, user, channel) {
+      const hasNitro = (user?.premiumType ?? 0) > 0;
+      if (sticker.pack_id) return sticker.freePack || hasNitro ? SENDABLE : SENDABLE_WITH_PREMIUM;
+      if (sticker.guild_id) return sticker.guild_id === channel?.guild_id || hasNitro ? SENDABLE : SENDABLE_WITH_PREMIUM;
+      return 2;
+    },
+    isSendableSticker(sticker, user, channel) {
+      return this.getStickerSendability(sticker, user, channel) === SENDABLE;
+    },
+  };
+  load(sendabilityMod);
+
+  const mee6Sticker = { id: "s1", name: "mee6_wave", guild_id: "mee6", available: true };
+  const guildASticker = { id: "s2", name: "guildA_hi", guild_id: "guildA", available: true };
+  const nitroPackSticker = { id: "s3", name: "mallow_hi", pack_id: "mallow", freePack: false };
+  const freePackSticker = { id: "s4", name: "wumpus_wave", pack_id: "starter", freePack: true };
+
+  const stickerHooks = {
+    useStickerCategories: () => [
+      { id: "mee6", type: "GUILD", name: "MEE6 Support", stickers: [mee6Sticker], isNitroLocked: true },
+      { id: "guildA", type: "GUILD", name: "Guild A", stickers: [guildASticker], isNitroLocked: false },
+      { id: "mallow", type: "PACK", name: "Mallow The Rascal", stickers: [nitroPackSticker], isNitroLocked: true },
+      { id: "starter", type: "PACK", name: "Wumpus Starter", stickers: [freePackSticker], isNitroLocked: false },
+      { id: "upsell", type: "EMPTY_GUILD_UPSELL", name: "Boost", stickers: [] },
+    ],
+  };
+  load(stickerHooks);
+
+  const dmChannel = { id: "dm1", guild_id: null };
+  const guildAChannel = { id: "c1", guild_id: "guildA" };
+
+  // Free user in DM: only free starter pack remains; MEE6 & Mallow The Rascal completely gone!
+  assert.deepEqual([...stickerHooks.useStickerCategories(dmChannel)].map(c => c.id), ["starter"]);
+
+  // Free user in Guild A: Guild A's own stickers + free starter pack remain; MEE6 & Mallow gone!
+  assert.deepEqual([...stickerHooks.useStickerCategories(guildAChannel)].map(c => c.id), ["guildA", "starter"]);
+
+  // Nitro Basic (premiumType=3) in DM: ALL sticker packs & cross-server stickers preserved!
+  currentUser = { id: "u2", premiumType: 3 };
+  assert.deepEqual([...stickerHooks.useStickerCategories(dmChannel)].map(c => c.id), ["mee6", "guildA", "mallow", "starter"]);
+
+  // Full Nitro (premiumType=2) in DM: ALL sticker packs & cross-server stickers preserved!
+  currentUser = { id: "u3", premiumType: 2 };
+  assert.deepEqual([...stickerHooks.useStickerCategories(dmChannel)].map(c => c.id), ["mee6", "guildA", "mallow", "starter"]);
+
+  // Sticker search filters locked stickers for free users and preserves all for Nitro
+  let capturedListOpts = null;
+  const listDataMod = {
+    default: function useStickerPickerListData(opts) { capturedListOpts = opts; return {}; },
+  };
+  load(listDataMod);
+  currentUser = { id: "u1", premiumType: 0 };
+  listDataMod.default({
+    channel: dmChannel,
+    searchResults: { rest: [freePackSticker, nitroPackSticker], nitroLocked: [mee6Sticker] },
+  });
+  assert.deepEqual([...capturedListOpts.searchResults.rest].map(s => s.name), ["wumpus_wave"]);
+  assert.deepEqual([...capturedListOpts.searchResults.nitroLocked], []);
+
+  // Nitro upsell modal/sheet openers are suppressed before any backdrop mounts
+  let modalOpened = 0;
+  const premiumModalMod = { default: function openPremiumModal() { modalOpened++; } };
+  load(premiumModalMod);
+  premiumModalMod.default({ upsellType: "STICKER" });
+  assert.equal(modalOpened, 0);
+
+  let packSheetOpened = 0;
+  const packSheetMod = { default: function openStickerPackDetailActionSheet() { packSheetOpened++; } };
+  load(packSheetMod);
+  currentUser = { id: "u1", premiumType: 0 };
+  packSheetMod.default({ stickerPack: { id: "mallow" } });
+  assert.equal(packSheetOpened, 0);
+  currentUser = { id: "u3", premiumType: 2 };
+  packSheetMod.default({ stickerPack: { id: "mallow" } });
+  assert.equal(packSheetOpened, 1);
+});
+
 
 
 

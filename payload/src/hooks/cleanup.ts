@@ -254,24 +254,16 @@ export function cleanEmptyMessagesTree(tree: any): any {
 }
 
 // --- 5. Voice Channel Soundboard & Activities ---
+// Exact verified Discord Mobile 359.24 components (inline leaves only; never Modal/Sheet/Class).
 const VC_SLOP_COMPONENTS = new Set([
-  "SoundboardButton", "VoicePanelSoundboardButton", "CallSoundboardButton",
-  "VoiceChannelSoundboardButton", "VoiceSoundboardButton", "SoundboardCallControlButton",
-  "SoundboardActionSheet", "SoundboardPicker", "SoundboardPanel", "SoundboardSheet",
-  "SoundboardUpsell", "SoundboardEntranceSound", "SoundboardVolumeSlider",
-  "VoiceEffectsButton", "VoiceChannelEffectsButton", "CallEffectsButton",
-  "VoiceChannelEffectsOverlay", "VoiceChannelEffect",
-  "VoicePanelActivityButton", "VoicePanelActivitiesButton", "CallActivityButton",
-  "CallActivitiesButton", "VoiceActivityButton", "VoiceChannelActivityButton",
-  "EmbeddedActivitiesButton", "ActivityShelfButton", "CallShelfButton",
-  "VoicePanelAppsButton", "ActivityLauncherButton", "StartActivityButton",
-  "ActivityShelf", "ActivitiesShelf", "EmbeddedActivityShelf",
-  "VoicePanelActivitiesRow", "VoiceActivitiesRow", "VoicePanelSoundboardRow",
+  "SoundboardButton", "VoicePanelSoundboardButton", "SoundboardButtonCoachmark",
+  "VoicePanelControlsAppLauncher", "ActivityShelfItem", "ActivityShelfItemSummary",
+  "ActivityItemMissingCard", "VoicePanelActivityButton", "VoicePanelActivitiesButton",
+  "ActivitiesButton", "LeaveActivitiesButton", "ShareActivityLogsButton",
+  "ToggleShowActivitiesDebugOverlay", "EmbeddedActivitiesButton", "ActivityShelfButton",
+  "VoiceChannelEffectsButton", "VoiceChannelEffectsOverlay",
 ]);
-const VC_SLOP_COMPONENT_RE = /(?:Soundboard(?:Button|ActionSheet|Picker|Panel|Sheet|Upsell|Row|CallControl)|Voice(?:Panel|Channel|Call)?(?:Soundboard|Effects?|Activit(?:y|ies))(?:Button|Row|Shelf|Overlay|Sheet)|EmbeddedActivit(?:y|ies)(?:Button|Shelf|Panel)|StartActivityButton|ActivityLauncherButton)/;
-const VC_SLOP_LABEL_RE = /^(?:soundboard|open soundboard|voice effects?|activities|start an? activity|launch activity)$/i;
-const VC_SLOP_ICONS = new Set(["SoundboardIcon", "GameControllerIcon", "ActivitiesIcon", "RocketIcon"]);
-const VC_CONTAINER_RE = /^(?:VoicePanel|VoiceCall|CallControls|CallActionBar|VoiceControls|VoiceChannelControls|VoiceActionSheet)/;
+const VC_SLOP_COMPONENT_RE = /(?:Soundboard(?:Button|Coachmark|Upsell|Row)|VoicePanel(?:Soundboard|Activit(?:y|ies)|ControlsAppLauncher)|ActivityShelfItem)/;
 const VC_SLOP_FLAGS = [
   "useIsSoundboardEnabled", "isSoundboardEnabled", "useCanUseSoundboard",
   "useShowSoundboardButton", "useIsEmbeddedActivitiesEnabled",
@@ -282,17 +274,6 @@ const VC_SLOP_FLAGS = [
 const VC_SLOP_EXPERIMENTS = [
   "useSoundboardExperiment", "useEmbeddedActivitiesExperiment",
 ];
-
-function isVcSlopNode(props: any, name?: string): boolean {
-  if (typeof name === "string" && (VC_SLOP_COMPONENTS.has(name) || VC_SLOP_COMPONENT_RE.test(name))) {
-    return true;
-  }
-  const label = firstString(props?.label, props?.title, props?.text, props?.accessibilityLabel, props?.testID);
-  if (label && VC_SLOP_LABEL_RE.test(label)) return true;
-  const iconName = iconNameOf(props?.icon ?? props?.leadingIcon);
-  if (iconName && VC_SLOP_ICONS.has(iconName)) return true;
-  return false;
-}
 
 // --- Utilities ---
 function firstString(...values: any[]): string {
@@ -306,6 +287,12 @@ function iconNameOf(icon: any): string {
   if (!icon) return "";
   if (typeof icon === "string") return icon;
   return nameOf(icon?.type) ?? icon?.name ?? "";
+}
+
+function isClassCtor(fn: any): boolean {
+  if (typeof fn !== "function") return false;
+  if (fn.prototype?.isReactComponent) return true;
+  try { return /^\s*class\b/.test(Function.prototype.toString.call(fn)); } catch { return false; }
 }
 
 function collectText(node: any, maxDepth = 6, depth = 0): string {
@@ -341,6 +328,8 @@ export function installCleanupHooks() {
     return null;
   }
 
+  function HiddenCleanup() { return null; }
+
   onModule(exports => {
     if (!exports || seen.has(exports)) return;
     seen.add(exports);
@@ -358,6 +347,35 @@ export function installCleanupHooks() {
         patchAfter(exports, key, (_, res) =>
           res && typeof res === "object" ? { ...res, enabled: false } : false);
       }
+    }
+
+    // Exact Discord Mobile VC Soundboard hook (modules/voice_panel/native/hooks/useSoundboardConfig.tsx)
+    for (const cand of [exports, exports.default]) {
+      if (!cand) continue;
+      if (typeof cand === "function" && cand.name === "useSoundboardConfig" && cand === exports.default) {
+        patchAfter(exports, "default", (_, res) =>
+          res && typeof res === "object" ? { ...res, visible: false, disabled: true } : res);
+      } else if (typeof cand === "object" && typeof cand.useSoundboardConfig === "function") {
+        patchAfter(cand, "useSoundboardConfig", (_, res) =>
+          res && typeof res === "object" ? { ...res, visible: false, disabled: true } : res);
+      }
+    }
+
+    // Exact Discord Mobile VC drawer buttons (modules/voice_panel/native/controls/VoicePanelVoiceControlsButtons.tsx)
+    if (typeof exports.SoundboardButton === "function" && typeof exports.ActivitiesButton === "function") {
+      for (const btn of [
+        "SoundboardButton", "ActivitiesButton", "LeaveActivitiesButton",
+        "ShareActivityLogsButton", "ToggleShowActivitiesDebugOverlay",
+      ]) {
+        if (typeof exports[btn] === "function" && !isClassCtor(exports[btn])) {
+          patchInstead(exports, btn, () => null);
+        }
+      }
+    }
+
+    // Exact Discord Mobile VC Activity launchability check
+    if (typeof exports.getEmbeddedActivityLaunchability === "function") {
+      patchAfter(exports, "getEmbeddedActivityLaunchability", () => 0);
     }
 
     // NUF / Onboarding step list hooks: strip optional discoverability/avatar/promo steps
@@ -390,8 +408,6 @@ export function installCleanupHooks() {
       });
     }
 
-    function HiddenCleanup() { return null; }
-
     // JSX interception for direct component removal, empty DM replacement, and modal skipping
     if (typeof exports.jsx === "function" && typeof exports.jsxs === "function") {
       for (const key of ["jsx", "jsxs"]) {
@@ -419,8 +435,8 @@ export function installCleanupHooks() {
             return hide();
           }
 
-          // Voice Channel Soundboard & Activities buttons/panels/sheets
-          if (VC_SLOP_COMPONENTS.has(name) || VC_SLOP_COMPONENT_RE.test(name)) {
+          // Voice Channel Soundboard & Activities buttons/items (never Modals/Sheets/Classes)
+          if (VC_SLOP_COMPONENTS.has(name) || (VC_SLOP_COMPONENT_RE.test(name) && !/(?:Modal|Sheet|Dialog|Provider|Context)$/.test(name))) {
             return hide();
           }
 
@@ -480,10 +496,12 @@ export function installCleanupHooks() {
       }
     }
 
-    // Patch default-exported screens and sheets cleanly
+    // Patch default-exported function screens and sheets cleanly (never ES6 class constructors!)
     const def = exports.default;
     const defName = nameOf(def) ?? "";
     if (!def || !defName) return;
+    const targetFn = typeof def?.type === "function" ? def.type : def;
+    if (isClassCtor(targetFn)) return;
     const owner = typeof def?.type === "function" ? def : exports;
     const field = typeof def?.type === "function" ? "type" : "default";
 
@@ -505,19 +523,12 @@ export function installCleanupHooks() {
       return;
     }
 
-    // Voice Channel control bars & action sheets
-    if (VC_CONTAINER_RE.test(defName)) {
-      patchAfter(owner, field, (_, tree) => prune(tree, isVcSlopNode));
-      return;
-    }
-
     // Optional Account Onboarding screens & Skip Avatar confirmation modal
     if ((NUF_OPTIONAL_SCREEN_RE.test(defName) || NUF_SKIP_MODAL_RE.test(defName)) &&
         !PROTECTED_AUTH_RE.test(defName)) {
       patchInstead(owner, field, (args, render) => {
         const props = args[0] ?? {};
         let headerSkip: (() => void) | null = null;
-        // Capture headerRight "Skip" callback if screen wires it via navigation.setOptions
         const nav = props.navigation;
         const restoreNav = nav && typeof nav.setOptions === "function"
           ? patchBefore(nav, "setOptions", ([opts]) => {

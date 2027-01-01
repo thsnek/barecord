@@ -1,12 +1,15 @@
-// Nitro-compatible Emoji Picker, search, reactions, and autocomplete filter.
-// Reuses Discord's own eligibility checks (getEmojiUnavailableReason) without
-// ever spoofing or overriding subscription status or premium entitlements.
+// Nitro-compatible Emoji & Sticker Picker, search, reactions, and autocomplete filter.
+// Reuses Discord's own eligibility checks (getEmojiUnavailableReason & StickerSendability)
+// without ever spoofing or overriding subscription status or premium entitlements.
 import { nameOf } from "./elements.ts";
 import { onModule, patchAfter, patchBefore, patchInstead } from "../metro.ts";
 
 let currentUserGetter: (() => any) | null = null;
 let rawUnavailableReason: ((opts: any) => any) | null = null;
 let rawEmojiUtils: any = null;
+let rawIsSendableSticker: ((sticker: any, user: any, channel: any) => boolean) | null = null;
+let rawGetStickerSendability: ((sticker: any, user: any, channel: any) => number) | null = null;
+let stickerSendableValue = 0;
 
 // Read-only check of Discord's own UserStore premiumType (0 = free,
 // 1 = Nitro Classic, 2 = Nitro, 3 = Nitro Basic). Never modifies user state.
@@ -43,19 +46,37 @@ function isEmojiUsable(emoji: any, channel: any, guildId: any, intention: any): 
   return true;
 }
 
+function isStickerUsable(sticker: any, channel: any): boolean {
+  if (!sticker || typeof sticker !== "object") return false;
+  const user = currentUserGetter?.();
+  if (rawIsSendableSticker && user) {
+    try { return Boolean(rawIsSendableSticker(sticker, user, channel)); } catch { /* fallback */ }
+  }
+  if (rawGetStickerSendability && user) {
+    try { return rawGetStickerSendability(sticker, user, channel) === stickerSendableValue; } catch { /* fallback */ }
+  }
+  if (sticker.available === false) return false;
+  // Fallback only if StickerSendability hasn't loaded yet: never block Nitro subscribers.
+  if (isNitroSubscriber()) return true;
+  const gid = channel?.guild_id ?? channel?.getGuildId?.();
+  if (sticker.guild_id != null) return gid != null && sticker.guild_id === gid;
+  return true;
+}
+
+// Inline banners/dividers ONLY — never omit *Modal/*Sheet/*ActionSheet components,
+// because hiding a mounted modal's content leaves an invisible touch-blocking backdrop.
 const EMOJI_UPSELL_COMPONENTS = new Set([
   "EmojiPickerNitroBanner", "EmojiPickerUpsellBanner", "EmojiPickerPremiumBanner",
-  "EmojiPickerNitroFooter", "EmojiPickerPremiumUpsell", "EmojiPickerUpsell",
+  "EmojiPickerNitroFooter", "EmojiPickerPremiumUpsell",
   "EmojiPickerLockedDivider", "EmojiPickerNitroDivider", "EmojiPickerNitroLockedDivider",
   "NitroLockedDivider", "PremiumLockedDivider", "EmojiLockedDivider",
-  "EmojiUpsellBanner", "EmojiUpsellSheet", "EmojiUpsellActionSheet", "EmojiUpsellModal",
-  "EmojiPurchaseSheet", "NitroEmojiUpsell", "NitroEmojiUpsellSheet", "NitroEmojiUpsellModal",
-  "CustomEmojiUpsell", "AnimatedEmojiUpsell", "ReactionEmojiUpsell",
+  "EmojiUpsellBanner", "StickerPickerPremiumSearchUpsell",
+  "PremiumUpsellSectionDivider", "PremiumUpsellGradientBackground",
 ]);
 
-const EMOJI_UPSELL_RE = /(?:EmojiPicker(?:Nitro|Premium|Upsell|Locked)|(?:Emoji|Reaction)(?:Upsell|Purchase|NitroUpsell)|(?:Nitro|Premium)Locked.*Divider|UpYourEmojiGame)/;
+const EMOJI_UPSELL_RE = /(?:EmojiPicker(?:Nitro|Premium|Upsell|Locked)(?:Banner|Footer|Divider)|(?:Nitro|Premium)Locked.*Divider|StickerPickerPremiumSearchUpsell)$/;
 
-const EMOJI_UPSELL_SHEET_KEYS = /(?:emoji.*upsell|upsell.*emoji|nitro.*emoji|premium.*emoji.*upsell|emoji_picker_upsell)/i;
+const UPSELL_SHEET_KEYS = /(?:emoji.*upsell|upsell.*emoji|sticker.*upsell|upsell.*sticker|nitro.*upsell|premium.*upsell|emoji_picker_upsell|sticker_picker_upsell|STICKER_PACK_DETAIL)/i;
 
 function HiddenEmoji() { return null; }
 
@@ -130,12 +151,50 @@ export function filterEmojiCategories(
   return changed ? out : categories;
 }
 
-function textMatchesUpsell(props: any): boolean {
-  const candidates = [props?.title, props?.header, props?.heading, props?.body, props?.description, props?.text, props?.label];
+export function filterStickerCategories(categories: any[], channel?: any): any[] {
+  if (!Array.isArray(categories)) return categories;
+  const out: any[] = [];
+  let changed = false;
+
+  for (const cat of categories) {
+    if (!cat || typeof cat !== "object") {
+      out.push(cat);
+      continue;
+    }
+    if (cat.type === "EMPTY_GUILD_UPSELL" || cat.type === "GUILD_UPSELL") {
+      changed = true;
+      continue;
+    }
+    if (Array.isArray(cat.stickers)) {
+      const kept = cat.stickers.filter((s: any) => isStickerUsable(s, channel));
+      if (kept.length === 0) {
+        changed = true;
+        continue;
+      }
+      if (kept.length !== cat.stickers.length || cat.isNitroLocked) {
+        changed = true;
+        out.push({ ...cat, stickers: kept, isNitroLocked: false });
+      } else {
+        out.push(cat);
+      }
+      continue;
+    }
+    if (cat.isNitroLocked === true) {
+      changed = true;
+      continue;
+    }
+    out.push(cat);
+  }
+
+  return changed ? out : categories;
+}
+
+function textMatchesInlineBanner(props: any, name: string): boolean {
+  // Never hide Modal/Sheet/Dialog content — only inline banners.
+  if (/(?:Modal|Sheet|Dialog|Popout)/i.test(name)) return false;
+  const candidates = [props?.title, props?.text, props?.label];
   for (const c of candidates) {
-    if (typeof c !== "string") continue;
-    if (/^(?:unlock every emoji with nitro|up your emoji game)/i.test(c.trim())) return true;
-    if (/custom emojis anywhere\. available with nitro/i.test(c)) return true;
+    if (typeof c === "string" && /^unlock every emoji with nitro/i.test(c.trim())) return true;
   }
   return false;
 }
@@ -177,18 +236,28 @@ export function installEmojiHooks() {
     if (!exports || seen.has(exports)) return;
     seen.add(exports);
 
-    // 1. Track UserStore.getCurrentUser (read-only) so other hooks can check
-    //    real Nitro status without ever mutating or spoofing it.
+    // 1. Track UserStore.getCurrentUser (read-only) & StickerSendability (read-only)
+    //    so filtering always uses Discord's real entitlement & permission checks.
     for (const cand of [exports, exports.default]) {
-      if (cand && typeof cand.getCurrentUser === "function" && typeof cand.getUser === "function") {
+      if (!cand || typeof cand !== "object") continue;
+      if (typeof cand.getCurrentUser === "function" && typeof cand.getUser === "function") {
         if (!currentUserGetter) currentUserGetter = () => cand.getCurrentUser();
+      }
+      if (typeof cand.getStickerSendability === "function") {
+        rawGetStickerSendability = cand.getStickerSendability;
+        if (typeof cand.isSendableSticker === "function") {
+          rawIsSendableSticker = cand.isSendableSticker;
+        }
+        if (cand.StickerSendability && typeof cand.StickerSendability.SENDABLE === "number") {
+          stickerSendableValue = cand.StickerSendability.SENDABLE;
+        }
       }
     }
 
-    // 2. Patch Discord's shared EmojiUtils module (used by Emoji Picker,
-    //    Frequently Used, Reactions, Search, and Autocomplete).
+    // 2. Patch Discord's shared EmojiUtils, StickerHooks, EmojiStore, and upsell openers.
     for (const cand of [exports, exports.default]) {
       if (!cand || typeof cand !== "object" || seenCand.has(cand)) continue;
+
       if (typeof cand.getEmojiUnavailableReason === "function" &&
           typeof cand.getEmojiUnavailableReasons === "function") {
         seenCand.add(cand);
@@ -196,8 +265,6 @@ export function installEmojiHooks() {
         rawUnavailableReason = origGetReason;
         rawEmojiUtils = cand;
 
-        // Reuse Discord's own eligibility check per emoji; exclude any emoji
-        // that cannot be used in the current channel/intention/subscription.
         patchInstead(cand, "getEmojiUnavailableReasons", (args, orig) => {
           const params = args[0];
           if (!params || !Array.isArray(params.categoryEmojis)) return orig(...args);
@@ -221,9 +288,6 @@ export function installEmojiHooks() {
           };
         });
 
-        // Treat any unavailable/Nitro-locked emoji as filtered in picker/search/
-        // autocomplete/reactions. Message rendering never calls isEmojiFiltered,
-        // and outgoing validation uses isEmojiPremiumLocked (left untouched).
         if (typeof cand.isEmojiFiltered === "function") {
           patchInstead(cand, "isEmojiFiltered", (args, orig) => {
             if (orig(...args)) return true;
@@ -231,14 +295,12 @@ export function installEmojiHooks() {
           });
         }
 
-        // Visible categories only contain usable emojis, so never show locked styling.
         if (typeof cand.isEmojiCategoryNitroLocked === "function") {
           patchInstead(cand, "isEmojiCategoryNitroLocked", () => false);
         }
       }
 
-      // 3. Patch EmojiStore search & autocomplete (searchWithoutFetchingLatest)
-      //    so locked emojis never surface in search results or :autocomplete:.
+      // EmojiStore search & autocomplete
       if (typeof cand.searchWithoutFetchingLatest === "function") {
         seenCand.add(cand);
         patchAfter(cand, "searchWithoutFetchingLatest", (args, result) => {
@@ -256,43 +318,85 @@ export function installEmojiHooks() {
         });
       }
 
-      // 4. Suppress emoji Nitro purchase bottom sheets if triggered directly.
+      // Sticker category hooks (used by StickerPicker, StickerPickerList, StickerPickerCategories)
+      for (const hookName of ["useStickerCategories", "useStickerPackCategories", "useFilteredStickerPackCategories"]) {
+        if (typeof cand[hookName] !== "function") continue;
+        patchAfter(cand, hookName, (args, categories) => filterStickerCategories(categories, args[0]));
+      }
+
+      // Sticker picker search results & list data
+      if (typeof cand.useStickerPickerListData === "function") {
+        patchBefore(cand, "useStickerPickerListData", ([opts, ...rest]) => {
+          if (!opts?.searchResults) return;
+          const sr = opts.searchResults;
+          const restStickers = Array.isArray(sr.rest)
+            ? sr.rest.filter((s: any) => isStickerUsable(s, opts.channel))
+            : sr.rest;
+          const hasLocked = Array.isArray(sr.nitroLocked) && sr.nitroLocked.length > 0;
+          if (!hasLocked && restStickers === sr.rest) return;
+          return [{ ...opts, searchResults: { ...sr, rest: restStickers, nitroLocked: [] } }, ...rest];
+        });
+      }
+
+      // Suppress Nitro upsell bottom sheets / modals BEFORE any overlay backdrop opens.
       for (const opener of ["openLazy", "showActionSheet", "openActionSheet"]) {
         if (typeof cand[opener] !== "function") continue;
         patchInstead(cand, opener, (args, orig) => {
-          const key = args.find((a: any) => typeof a === "string" && EMOJI_UPSELL_SHEET_KEYS.test(a));
+          const key = args.find((a: any) => typeof a === "string" && UPSELL_SHEET_KEYS.test(a));
           if (key) return undefined;
           return orig(...args);
         });
       }
+      for (const opener of ["openPremiumModal", "openPremiumUpsellModal", "showPremiumUpsell"]) {
+        if (typeof cand[opener] !== "function") continue;
+        patchInstead(cand, opener, () => undefined);
+      }
     }
 
-    // 5. Patch EmojiPickerList / EmojiPickerCategoryBar / category components
-    //    directly when exported as default (memoized or plain).
+    // 3. Patch default-exported expression picker components and upsell openers.
     const def = exports.default;
     const defName = nameOf(def);
-    if (typeof defName === "string" &&
-        /^(?:EmojiPickerList|EmojiPickerCategories|EmojiPickerCategoryBar|EmojiPickerCategoryList|EmojiPickerNavigation|ReactionEmojiPickerList)$/.test(defName)) {
-      const owner = typeof def?.type === "function" ? def : exports;
-      const field = typeof def?.type === "function" ? "type" : "default";
-      patchBefore(owner, field, ([props, ...rest]) => {
-        const next = sanitizeEmojiPickerProps(props);
-        return next === props ? undefined : [next, ...rest];
-      });
+    if (typeof defName === "string") {
+      if (defName === "useStickerPickerListData") {
+        patchBefore(exports, "default", ([opts, ...rest]) => {
+          if (!opts?.searchResults) return;
+          const sr = opts.searchResults;
+          const restStickers = Array.isArray(sr.rest)
+            ? sr.rest.filter((s: any) => isStickerUsable(s, opts.channel))
+            : sr.rest;
+          const hasLocked = Array.isArray(sr.nitroLocked) && sr.nitroLocked.length > 0;
+          if (!hasLocked && restStickers === sr.rest) return;
+          return [{ ...opts, searchResults: { ...sr, rest: restStickers, nitroLocked: [] } }, ...rest];
+        });
+      } else if (defName === "openPremiumModal") {
+        patchInstead(exports, "default", () => undefined);
+      } else if (defName === "openStickerPackDetailActionSheet") {
+        // Only suppress the Nitro upsell pack sheet for non-Nitro accounts.
+        patchInstead(exports, "default", (args, orig) => {
+          if (!isNitroSubscriber()) return undefined;
+          return orig(...args);
+        });
+      } else if (/^(?:EmojiPickerList|EmojiPickerCategories|EmojiPickerCategoryBar|EmojiPickerCategoryList|EmojiPickerNavigation|ReactionEmojiPickerList)$/.test(defName)) {
+        const owner = typeof def?.type === "function" ? def : exports;
+        const field = typeof def?.type === "function" ? "type" : "default";
+        patchBefore(owner, field, ([props, ...rest]) => {
+          const next = sanitizeEmojiPickerProps(props);
+          return next === props ? undefined : [next, ...rest];
+        });
+      }
     }
 
-    // 6. JSX-level filtering for Nitro banners, purple paywall dividers,
-    //    emoji purchase bottom sheets, and inline category-bearing components.
+    // 4. JSX-level filtering for inline Nitro banners, purple paywall dividers,
+    //    and inline emoji category-bearing components (never hide mounted modals/sheets).
     if (typeof exports.jsx === "function" && typeof exports.jsxs === "function") {
       for (const key of ["jsx", "jsxs"]) {
         patchInstead(exports, key, (args, render) => {
           const [type, props] = args;
-          const name = nameOf(type);
-          if (typeof name === "string" &&
-              (EMOJI_UPSELL_COMPONENTS.has(name) || (EMOJI_UPSELL_RE.test(name) && !/(?:Provider|Context|Wrapper)$/.test(name)))) {
+          const name = nameOf(type) ?? "";
+          if (name && (EMOJI_UPSELL_COMPONENTS.has(name) || EMOJI_UPSELL_RE.test(name))) {
             return render(HiddenEmoji, props?.key == null ? {} : { key: props.key }, ...args.slice(2));
           }
-          if (props && textMatchesUpsell(props)) {
+          if (props && textMatchesInlineBanner(props, name)) {
             return render(HiddenEmoji, props?.key == null ? {} : { key: props.key }, ...args.slice(2));
           }
           if (props && typeof props === "object" &&
