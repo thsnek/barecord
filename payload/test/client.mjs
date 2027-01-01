@@ -540,3 +540,404 @@ test("extra Nitro upsells, Super Reactions, surveys, offer hooks, and theme_colo
   assert.deepEqual(store.getUser(), { theme_colors: null, primary_guild: null, theme: { dark: true } });
 });
 
+test("emoji picker hides unusable custom emojis for free users and preserves all Nitro Basic & full Nitro entitlements", () => {
+  const load = boot();
+  const runtime = {
+    jsx: (type, props) => ({ type, props }),
+    jsxs: (type, props) => ({ type, props }),
+  };
+  load(runtime);
+
+  let currentUser = { id: "u1", premiumType: 0 };
+  const userStore = {
+    getCurrentUser: () => currentUser,
+    getUser: () => currentUser,
+  };
+  load(userStore);
+
+  const canUseExternal = (ch) => ch?.allowExternal !== false;
+  const emojiUtils = {
+    default: {
+      getEmojiUnavailableReason({ emoji, channel, guildId }) {
+        if (!emoji?.id) return null; // Unicode
+        const gid = guildId ?? channel?.guild_id ?? null;
+        const internal = gid != null && emoji.guildId === gid;
+        if (emoji.available === false) return 3; // GUILD_SUBSCRIPTION_UNAVAILABLE
+        if (!internal && !canUseExternal(channel)) return 1; // DISALLOW_EXTERNAL
+        const hasNitro = (currentUser.premiumType ?? 0) > 0; // Nitro Classic (1), Full Nitro (2), Nitro Basic (3)
+        if (!internal && !hasNitro) return 4; // PREMIUM_LOCKED
+        if (emoji.animated && !hasNitro) return 4; // PREMIUM_LOCKED
+        return null;
+      },
+      getEmojiUnavailableReasons({ categoryEmojis, channel, guildId, intention }) {
+        const emojisDisabled = new Set();
+        const emojisUnfiltered = [];
+        let emojisPremiumLockedCount = 0;
+        let emojiNitroLocked = false;
+        for (const emoji of categoryEmojis) {
+          const r = this.getEmojiUnavailableReason({ emoji, channel, guildId, intention });
+          if (r == null) { emojisUnfiltered.push(emoji); continue; }
+          if (r !== 1) emojisUnfiltered.push(emoji);
+          if (r === 4 || r === 3) {
+            emojisDisabled.add(emoji.id);
+            if (r === 4) { emojiNitroLocked = true; emojisPremiumLockedCount++; }
+          }
+        }
+        return { emojisDisabled, emojisUnfiltered, emojisPremiumLockedCount, emojiNitroLocked };
+      },
+      isEmojiFiltered(opts) {
+        return this.getEmojiUnavailableReason(opts) === 1;
+      },
+      isEmojiPremiumLocked(opts) {
+        return this.getEmojiUnavailableReason(opts) === 4;
+      },
+      isEmojiCategoryNitroLocked({ categoryEmojis, channel, guildId, intention }) {
+        return categoryEmojis.length > 0 && categoryEmojis.every(
+          e => this.getEmojiUnavailableReason({ emoji: e, channel, guildId, intention }) === 4
+        );
+      },
+    },
+  };
+  load(emojiUtils);
+
+  const emojiStore = {
+    searchWithoutFetchingLatest({ channel, intention }) {
+      const all = [unicodeSmile, guildAStatic, guildAAnim, guildBStatic, guildBAnim];
+      const unlocked = [];
+      const locked = [];
+      for (const e of all) {
+        const r = emojiUtils.default.getEmojiUnavailableReason({ emoji: e, channel, intention });
+        if (r == null) unlocked.push(e);
+        else if (r === 4) locked.push(e);
+      }
+      return { unlocked, locked };
+    },
+  };
+  load(emojiStore);
+
+  const unicodeSmile = { name: "smile", surrogates: "😄" };
+  const guildAStatic = { id: "e1", name: "a_static", guildId: "guildA", animated: false };
+  const guildAAnim = { id: "e2", name: "a_anim", guildId: "guildA", animated: true };
+  const guildBStatic = { id: "e3", name: "mee6_1", guildId: "guildB", animated: false };
+  const guildBAnim = { id: "e4", name: "mee6_anim", guildId: "guildB", animated: true };
+
+  const dmChannel = { id: "dm1", guild_id: null, allowExternal: true };
+  const guildAChannel = { id: "c1", guild_id: "guildA", allowExternal: true };
+  const restrictedChannel = { id: "c2", guild_id: "guildA", allowExternal: false };
+
+  // 1. FREE ACCOUNT in DM: only Unicode usable; MEE6 server completely removed; no Nitro spoofing
+  currentUser = { id: "u1", premiumType: 0 };
+  assert.equal(currentUser.premiumType, 0);
+  assert.equal(emojiUtils.default.isEmojiPremiumLocked({ emoji: guildBStatic, channel: dmChannel }), true);
+  assert.equal(emojiUtils.default.isEmojiFiltered({ emoji: guildBStatic, channel: dmChannel }), true);
+  assert.equal(emojiUtils.default.isEmojiFiltered({ emoji: unicodeSmile, channel: dmChannel }), false);
+  const dmReasons = emojiUtils.default.getEmojiUnavailableReasons({
+    categoryEmojis: [guildBStatic, guildBAnim], channel: dmChannel, intention: 3,
+  });
+  assert.deepEqual([...dmReasons.emojisUnfiltered], []);
+  assert.equal(dmReasons.emojiNitroLocked, false);
+  assert.equal(dmReasons.emojisPremiumLockedCount, 0);
+  assert.equal(emojiUtils.default.isEmojiCategoryNitroLocked({
+    categoryEmojis: [guildBStatic], channel: dmChannel, intention: 3,
+  }), false);
+
+  // Search & autocomplete for Free in DM: zero locked results, only usable emojis
+  const dmSearch = emojiStore.searchWithoutFetchingLatest({ channel: dmChannel, intention: 3 });
+  assert.deepEqual([...dmSearch.unlocked].map(e => e.name), ["smile"]);
+  assert.deepEqual([...dmSearch.locked], []);
+
+  // 2. FREE ACCOUNT in Guild A: keeps Guild A static, hides Guild A animated & Guild B
+  const guildASearch = emojiStore.searchWithoutFetchingLatest({ channel: guildAChannel, intention: 3 });
+  assert.deepEqual([...guildASearch.unlocked].map(e => e.name), ["smile", "a_static"]);
+  assert.deepEqual([...guildASearch.locked], []);
+
+  // EmojiPickerList & CategoryBar drop empty locked server categories (MEE6) and clear locked flags
+  let capturedPickerProps = null;
+  const EmojiPickerList = (props) => { capturedPickerProps = props; return { type: "list", props }; };
+  const pickerMod = { default: { type: EmojiPickerList } };
+  load(pickerMod);
+
+  const makeCategories = () => [
+    { id: "recent", type: "RECENT", name: "Frequently Used", emojis: [unicodeSmile, guildBStatic], emojisDisabled: new Set(["e3"]), isNitroLocked: false },
+    { id: "guildA", type: "GUILD", name: "Guild A", emojis: [guildAStatic, guildAAnim], emojisDisabled: new Set(["e2"]), isNitroLocked: false },
+    { id: "guildB", type: "GUILD", name: "MEE6 Support", emojis: [guildBStatic, guildBAnim], emojisDisabled: new Set(["e3", "e4"]), isNitroLocked: true },
+    { id: "unicode", type: "UNICODE", name: "People", isNitroLocked: false },
+  ];
+
+  // Free in DM -> guildA & guildB dropped completely; recent keeps only unicodeSmile
+  pickerMod.default.type({ categories: makeCategories(), channel: dmChannel, emojiPickerIntention: 3, showLockedDivider: true, showNitroUpsell: true });
+  assert.deepEqual([...capturedPickerProps.categories].map(c => c.id), ["recent", "unicode"]);
+  assert.deepEqual([...capturedPickerProps.categories[0].emojis].map(e => e.name), ["smile"]);
+  assert.equal(capturedPickerProps.showLockedDivider, false);
+  assert.equal(capturedPickerProps.showNitroUpsell, false);
+
+  // Switch to Guild A (still Free) -> guildA kept with static emoji only, guildB dropped
+  pickerMod.default.type({ categories: makeCategories(), channel: guildAChannel, emojiPickerIntention: 3 });
+  assert.deepEqual([...capturedPickerProps.categories].map(c => c.id), ["recent", "guildA", "unicode"]);
+  assert.deepEqual([...capturedPickerProps.categories[1].emojis].map(e => e.name), ["a_static"]);
+  assert.equal(capturedPickerProps.categories[1].isNitroLocked, false);
+
+  // 3. NITRO BASIC (premiumType = 3) in DM -> ALL standard, custom, animated, cross-server emojis preserved!
+  currentUser = { id: "u2", premiumType: 3 };
+  assert.equal(userStore.getCurrentUser().premiumType, 3);
+  const basicSearch = emojiStore.searchWithoutFetchingLatest({ channel: dmChannel, intention: 3 });
+  assert.deepEqual([...basicSearch.unlocked].map(e => e.name), ["smile", "a_static", "a_anim", "mee6_1", "mee6_anim"]);
+  const basicCategories = [
+    { id: "recent", type: "RECENT", name: "Frequently Used", emojis: [unicodeSmile, guildBStatic], emojisDisabled: new Set(), isNitroLocked: false },
+    { id: "guildA", type: "GUILD", name: "Guild A", emojis: [guildAStatic, guildAAnim], emojisDisabled: new Set(), isNitroLocked: false },
+    { id: "guildB", type: "GUILD", name: "MEE6 Support", emojis: [guildBStatic, guildBAnim], emojisDisabled: new Set(), isNitroLocked: false },
+    { id: "unicode", type: "UNICODE", name: "People", isNitroLocked: false },
+  ];
+  pickerMod.default.type({ categories: basicCategories, channel: dmChannel, emojiPickerIntention: 3 });
+  assert.deepEqual([...capturedPickerProps.categories].map(c => c.id), ["recent", "guildA", "guildB", "unicode"]);
+  assert.deepEqual([...capturedPickerProps.categories[2].emojis].map(e => e.name), ["mee6_1", "mee6_anim"]);
+
+  // 4. FULL NITRO (premiumType = 2) in Guild A with USE_EXTERNAL_EMOJIS denied -> respects Discord's channel permission check!
+  currentUser = { id: "u3", premiumType: 2 };
+  const restrictedSearch = emojiStore.searchWithoutFetchingLatest({ channel: restrictedChannel, intention: 3 });
+  assert.deepEqual([...restrictedSearch.unlocked].map(e => e.name), ["smile", "a_static", "a_anim"]);
+
+  // Nitro subscriber keeps Add Super Reaction in message menu; Free account hides it
+  const menu = {
+    default: function LongPressMessageActionSheet() {
+      return element("group", {
+        children: ["Add Super Reaction", "Bookmark Message", "Create Reminder", "Copy Text"].map(label => element("row", { label })),
+      });
+    },
+  };
+  load(menu);
+  assert.deepEqual(menu.default().props.children.map(r => r.props.label), ["Add Super Reaction", "Copy Text"]);
+  currentUser = { id: "u1", premiumType: 0 };
+  assert.deepEqual(menu.default().props.children.map(r => r.props.label), ["Copy Text"]);
+
+  // Nitro banners, purple dividers, and emoji purchase bottom sheets are omitted
+  for (const comp of [
+    function EmojiPickerNitroBanner() {},
+    function EmojiPickerLockedDivider() {},
+    function EmojiUpsellSheet() {},
+  ]) {
+    assert.equal(runtime.jsx(comp, {}), null, `expected removed: ${comp.name}`);
+  }
+  assert.equal(runtime.jsx(function Banner() {}, { title: "Unlock every emoji with Nitro" }), null);
+  assert.equal(runtime.jsx(function Sheet() {}, { title: "Up your emoji game" }), null);
+
+  let openedSheet = null;
+  const sheetMgr = { openLazy: (_loader, key) => { openedSheet = key; } };
+  load(sheetMgr);
+  sheetMgr.openLazy(() => {}, "emoji-upsell-sheet");
+  assert.equal(openedSheet, null);
+  sheetMgr.openLazy(() => {}, "user-profile-sheet");
+  assert.equal(openedSheet, "user-profile-sheet");
+});
+
+test("notifications bookmarks/reminders, Add Friends, onboarding skip, empty messages, and VC soundboard/activities", () => {
+  const load = boot();
+  const effects = [];
+  const React = {
+    useRef: (initial) => ({ current: initial }),
+    useEffect: (fn) => effects.push(fn),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+  };
+  const runtime = {
+    jsx: (type, props) => ({ type, props }),
+    jsxs: (type, props) => ({ type, props }),
+  };
+  load(React);
+  load(runtime);
+
+  // 1. Notifications tab header buttons & overflow sheet remove Bookmarks & Reminders
+  const notifFlags = {
+    useIsForLaterEnabled: () => true,
+    useIsBookmarksEnabled: () => true,
+    useIsRemindersEnabled: () => true,
+    useForLaterExperiment: () => ({ enabled: true, variant: 1 }),
+  };
+  load(notifFlags);
+  assert.equal(notifFlags.useIsForLaterEnabled(), false);
+  assert.equal(notifFlags.useIsBookmarksEnabled(), false);
+  assert.equal(notifFlags.useIsRemindersEnabled(), false);
+  assert.equal(notifFlags.useForLaterExperiment().enabled, false);
+
+  const notifHeader = {
+    default: function NotificationCenterHeader() {
+      return element("row", {
+        children: [
+          element("IconButton", { accessibilityLabel: "Bookmarks", icon: "BookmarkIcon" }),
+          element("IconButton", { accessibilityLabel: "Reminders", icon: "ClockIcon" }),
+          element("IconButton", { accessibilityLabel: "More options", icon: "MoreHorizontalIcon" }),
+        ],
+      });
+    },
+  };
+  load(notifHeader);
+  assert.deepEqual(
+    notifHeader.default().props.children.map(c => c.props.accessibilityLabel),
+    ["More options"],
+  );
+
+  const notifSheet = {
+    default: function NotificationsActionSheet() {
+      return element("sheet", {
+        children: [
+          element("row", { label: "Show Role Mentions" }),
+          element("row", { label: "Show Indirect Mentions" }),
+          element("row", { label: "Bookmarks" }),
+          element("row", { label: "Reminders" }),
+          element("row", { label: "Scheduled Messages" }),
+          element("row", { label: "Notification Settings" }),
+        ],
+      });
+    },
+  };
+  load(notifSheet);
+  assert.deepEqual(
+    notifSheet.default().props.children.map(c => c.props.label),
+    ["Show Role Mentions", "Show Indirect Mentions", "Scheduled Messages", "Notification Settings"],
+  );
+
+  // 2. Add Friends: remove Find Your Friends card & per-app share shortcuts; keep Share Invite, Copy Link, QR Code, Add by Username
+  const addFriends = {
+    default: function AddFriendsScreen() {
+      return element("screen", {
+        children: [
+          element("row", {
+            children: ["Share Invite", "Copy Link", "QR Code", "Messages", "Email", "Messenger", "Telegram"].map(
+              label => element("btn", { label })
+            ),
+          }),
+          element("row", { label: "Add by Username" }),
+          element("card", {
+            children: [
+              element("text", { children: "Find Your Friends" }),
+              element("text", { children: "Sync your phone contacts to find people you know on Discord." }),
+              element("btn", { label: "Find Friends" }),
+            ],
+          }),
+        ],
+      });
+    },
+  };
+  load(addFriends);
+  const afTree = addFriends.default();
+  assert.equal(afTree.props.children.length, 2);
+  assert.deepEqual(afTree.props.children[0].props.children.map(b => b.props.label), ["Share Invite", "Copy Link", "QR Code"]);
+  assert.equal(afTree.props.children[1].props.label, "Add by Username");
+
+  // 3. Account Onboarding: auto-skip Discoverability & Profile Picture via Skip only; suppress Skip confirmation dialog; keep Login/Verify untouched
+  let discoverabilitySkipped = 0;
+  let discoverabilityAllowed = 0;
+  const discoverability = {
+    default: function NUFDiscoverability({ navigation }) {
+      navigation?.setOptions({
+        headerRight: () => element("btn", { label: "Skip", onPress: () => { discoverabilitySkipped++; } }),
+      });
+      return element("screen", {
+        children: [
+          element("text", { children: "Help your friends find you" }),
+          element("btn", { label: "Allow People to Find Me", onPress: () => { discoverabilityAllowed++; } }),
+        ],
+      });
+    },
+  };
+  load(discoverability);
+  effects.length = 0;
+  const nav = { setOptions: () => {} };
+  const skipEl = discoverability.default({ navigation: nav });
+  assert.equal(skipEl.type(skipEl.props), null);
+  effects.forEach(fn => fn());
+  assert.equal(discoverabilitySkipped, 1);
+  assert.equal(discoverabilityAllowed, 0);
+
+  let avatarSkipped = 0;
+  let avatarAdded = 0;
+  let alertOpened = false;
+  const alerts = {
+    openAlert: () => { alertOpened = true; },
+  };
+  load(alerts);
+  alerts.openAlert("skip-avatar", element("AlertModal", {
+    title: "Skip uploading a picture?",
+    actions: [
+      { text: "Skip for now", onPress: () => { avatarSkipped++; } },
+      { text: "Add profile picture", onPress: () => { avatarAdded++; } },
+    ],
+  }));
+  assert.equal(avatarSkipped, 1);
+  assert.equal(avatarAdded, 0);
+  assert.equal(alertOpened, false);
+
+  // Required verification / login screens are never skipped
+  const verify = {
+    default: function PhoneVerification() {
+      return element("screen", { children: [element("text", { children: "Verify your phone" })] });
+    },
+  };
+  load(verify);
+  assert.equal(verify.default().type, "screen");
+
+  // 4. Empty Messages screen: replace "DMs with superpowers" promo + strip duplicate Add Friends button
+  const emptyPropEl = runtime.jsx(function EmptyState() {}, {
+    title: "DMs with superpowers",
+    description: "Invite your friends to play games, listen to music together and more.",
+    image: { uri: "boombox.png" },
+    button: element("btn", { text: "Add Friends" }),
+  });
+  assert.equal(emptyPropEl.props.title, "No messages yet");
+  assert.equal(emptyPropEl.props.description, "Start a conversation above.");
+  assert.equal(emptyPropEl.props.image, undefined);
+  assert.equal(emptyPropEl.props.button, undefined);
+
+  const emptyDm = {
+    default: function DirectMessagesEmptyState() {
+      return element("view", {
+        children: [
+          element(function Image() {}, { source: 1 }),
+          element("text", { children: "DMs with superpowers" }),
+          element("text", { children: "Invite your friends to play games, listen to music together and more." }),
+          element(function Button() {}, { text: "Add Friends", onPress: () => {} }),
+        ],
+      });
+    },
+  };
+  load(emptyDm);
+  const cleanedEmpty = emptyDm.default();
+  assert.deepEqual(cleanedEmpty.props.children.map(c => c.props.children), [
+    "No messages yet",
+    "Start a conversation above.",
+  ]);
+
+  // 5. Voice Channel Soundboard & Activities removed; core VC controls preserved
+  const vcFlags = {
+    useIsSoundboardEnabled: () => true,
+    useIsEmbeddedActivitiesEnabled: () => true,
+    useShowActivitiesButton: () => true,
+  };
+  load(vcFlags);
+  assert.equal(vcFlags.useIsSoundboardEnabled(), false);
+  assert.equal(vcFlags.useIsEmbeddedActivitiesEnabled(), false);
+  assert.equal(vcFlags.useShowActivitiesButton(), false);
+
+  const vcControls = {
+    default: function VoicePanelVoiceControlsButtons() {
+      return element("row", {
+        children: [
+          element("btn", { label: "Mute", icon: "MicrophoneIcon" }),
+          element("btn", { label: "Deafen", icon: "HeadphonesIcon" }),
+          element("btn", { label: "Video", icon: "VideoIcon" }),
+          element("btn", { label: "Soundboard", icon: "SoundboardIcon" }),
+          element("btn", { label: "Activities", icon: "GameControllerIcon" }),
+          element("btn", { label: "Disconnect", icon: "PhoneHangUpIcon" }),
+        ],
+      });
+    },
+  };
+  load(vcControls);
+  assert.deepEqual(
+    vcControls.default().props.children.map(b => b.props.label),
+    ["Mute", "Deafen", "Video", "Disconnect"],
+  );
+  assert.equal(runtime.jsx(function SoundboardButton() {}, {}), null);
+  assert.equal(runtime.jsx(function VoicePanelActivityButton() {}, {}), null);
+});
+
+

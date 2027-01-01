@@ -18,8 +18,8 @@ export function pathnameOf(input: unknown): string {
 // /channels/.../messages, /discovery/applications/search, or arbitrary CDNs.
 const feature = /^\/?(?:users\/(?:@me|\d+)\/)?(?:ads|quests?|orbs|virtual-currency|collectibles?(?:-shop|-products|-marketing|-categories|-purchases|-collection-sequenced-offers)?|checkpoint|wishlists?|shop|storefronts?|slayer-storefront|game-shop|avatar-decoration-presets|profile-effects|profile-frames|nameplates|claim-premium-collectibles-product|premium-marketing|promotions|outbound-promotions|user-trial-offers|user-discount-offers|trial-offers|discount-offers|nitro-offers|upsells|referrals|referral-program|premium-groups?|guild-role-subscriptions|role-subscriptions|creator-monetization|guild-powerups|powerups|surveys|qualtrics)(?:\/|$)/;
 const billingPromo = /^\/?(?:users\/(?:@me|\d+)\/)?billing\/(?:user-trial-offers|user-discount-offers|user-offer|promotions)(?:\/|$)/;
-const guildMonetization = /^\/?guilds\/\d+\/(?:powerups|role-subscriptions|creator-monetization)(?:\/|$)/;
-const discovery = /^\/?(?:media\/v1\/collectibles-shop|discovery\/(?:quests|applications\/categories|servers)|activities\/shelf|applications\/trending|premium-marketing(?:\/|$)|store\/browse|entitlements\/gift-codes)(?:\/|$)/;
+const guildMonetization = /^\/?guilds\/\d+\/(?:powerups|role-subscriptions|creator-monetization|soundboard-sounds)(?:\/|$)/;
+const discovery = /^\/?(?:media\/v1\/collectibles-shop|discovery\/(?:quests|applications\/categories|servers)|activities\/shelf|embedded-activities|soundboard-default-sounds|applications\/trending|premium-marketing(?:\/|$)|store\/browse|entitlements\/gift-codes)(?:\/|$)/;
 const decorationAsset = /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/(?:media\/v1\/collectibles-shop|clan-badges|avatar-decoration-presets|assets\/collectibles|collectibles|profile-effects|profile-frames|nameplates)\//;
 const trackerHost = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:google-analytics\.com|analytics\.google\.com|googletagmanager\.com|app-measurement\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|appsflyer\.com|appsflyersdk\.com|sentry\.io|qualtrics\.com)(?:\/|:|$)/;
 
@@ -53,10 +53,10 @@ export function blockedApiResult(url: unknown): any {
   const path = pathnameOf(url);
   // The purchases reducer maps response.body directly. The category
   // reducer reads response.body.categories instead.
-  const body: any = /\/collectibles-purchases\/?$/.test(path) ? []
+  const body: any = /\/(?:collectibles-purchases|soundboard-default-sounds)\/?$/.test(path) ? []
     : path.includes("balance") || path.includes("orbs") || path.includes("virtual-currency")
     ? { balance: 0, orbs: 0, total_redeemed: 0 }
-    : path.includes("collectibles") || path.includes("shop") || path.includes("quests") || path.includes("wishlist") || path.includes("storefront")
+    : path.includes("collectibles") || path.includes("shop") || path.includes("quests") || path.includes("wishlist") || path.includes("storefront") || path.includes("soundboard") || path.includes("embedded-activities")
       ? { items: [], quests: [], categories: [], products: [], purchases: [], offers: [] }
       : {};
   return { ok: true, status: 200, body, text: JSON.stringify(body), barecordBlocked: true };

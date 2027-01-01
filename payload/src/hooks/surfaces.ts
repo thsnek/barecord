@@ -39,7 +39,7 @@ const omit = new Set([
   "ShopMarketingBanner", "ShopUpsellBanner", "CollectiblesUpsellBanner", "CollectiblesShopUpsell",
   "OrbsUpsellBanner", "OrbsCoachmark",
   "BurstReactionUpsell", "SuperReactionUpsell", "SuperReactionPickerUpsell", "BurstReactionTooltip",
-  "ToggleSuperReactionButton", "EmojiPickerNitroUpsell", "StickerPickerNitroUpsell",
+  "EmojiPickerNitroUpsell", "StickerPickerNitroUpsell",
   "SoundboardNitroUpsell", "SoundboardUpsellBanner", "FileUploadNitroUpsell", "UploadLimitNitroUpsell",
   "StreamQualityNitroUpsell", "GoLiveNitroUpsell", "MessageLengthNitroUpsell", "CustomAppIconUpsell",
   "ThemeNitroUpsell", "ClientThemeNitroUpsell", "ProfileThemeNitroUpsell", "BannerNitroUpsell",
