@@ -534,10 +534,10 @@ test("extra Nitro upsells, Super Reactions, surveys, offer hooks, and theme_colo
   load(menu);
   assert.deepEqual(menu.default().props.children.map(r => r.props.label), ["Copy Text"]);
 
-  const user = { theme_colors: [1, 2], primary_guild: { tag: "CLAN" }, theme: { dark: true } };
+  const user = { theme_colors: [1, 2], profile_theme: { primary: 1 }, primary_guild: { tag: "CLAN" }, theme: { dark: true } };
   const store = { getUser: () => user, getCurrentUser: () => user };
   load(store);
-  assert.deepEqual(store.getUser(), { theme_colors: null, primary_guild: null, theme: { dark: true } });
+  assert.deepEqual(store.getUser(), { theme_colors: [1, 2], profile_theme: { primary: 1 }, primary_guild: null, theme: { dark: true } });
 });
 
 test("emoji picker hides unusable custom emojis for free users and preserves all Nitro Basic & full Nitro entitlements", () => {

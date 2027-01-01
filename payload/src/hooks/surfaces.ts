@@ -14,7 +14,7 @@ const omit = new Set([
   "UserProfileEffectEditButton", "UserProfileFrameEditButton", "UserProfileNameplateEditButton",
   "UserProfileDisplayNameStylesEditButton", "UserProfileDisplayNameStyleTileButton",
   "UserProfileHexagonCampaignDisplayNameStyleEditButton", "ProfileFrameLayer", "LiveProfileFrame",
-  "UserProfileThemePicker", "UserProfileEditTheme", "UserProfileEditableTileNameplateButton",
+  "UserProfileEditableTileNameplateButton",
   "UserProfileEditableTileAvatarDecorationButton", "UserProfileEditableTileProfileEffectButton",
   "ServerTagOption", "ChatInputActionButtonGift", "PremiumAnimatedGiftButton",
   "GuildTagBadge", "BaseGuildTagChiplet", "GuildTagChiplet", "GuildTag", "VoiceGuildTagChiplet",
@@ -75,7 +75,7 @@ const nullFlags = [
   "usePremiumDiscountOffer", "useOutboundPromotions",
 ];
 
-const edits = /^(profile theme|avatar decoration|profile effect|profile frame|nameplate|server tag)$/i;
+const edits = /^(avatar decoration|profile effect|profile frame|nameplate|server tag)$/i;
 
 function trimProfile(tree: any) {
   // The tabs and the pager are siblings on the You screen.

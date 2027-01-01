@@ -11,20 +11,16 @@ export const DECORATION_FIELDS = [
   "display_name_style", "displayNameStyle", "display_name_styles", "displayNameStyles",
   "collectibles", "profile_frame", "profileFrame",
   "profileFrameId", "profile_frame_id", "nameplateId", "avatarDecorationId",
-  "theme_colors", "themeColors", "primary_guild", "primaryGuild", "clan",
+  "primary_guild", "primaryGuild", "clan",
 ];
 
-// Strip in place, return same object. Theme colors are only removed
-// inside a profile_theme/theme object so role/embed colors elsewhere
-// are untouched.
+// Strip in place, return same object. Nitro profile theme colors, account
+// theme, and role/embed colors are left intact.
 export function stripDecorations<T>(obj: T, depth = 0): T {
   if (!obj || typeof obj !== "object" || depth > 4) return obj;
   const rec: any = obj as any;
   for (const field of DECORATION_FIELDS) {
     if (field in rec) rec[field] = null;
-  }
-  for (const key of ["profile_theme", "profileTheme"]) {
-    if (rec[key] && typeof rec[key] === "object") rec[key] = null;
   }
   for (const key of ["user", "profile", "member", "author"]) {
     if (rec[key] && typeof rec[key] === "object") stripDecorations(rec[key], depth + 1);
