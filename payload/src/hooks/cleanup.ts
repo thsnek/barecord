@@ -390,34 +390,38 @@ export function installCleanupHooks() {
       });
     }
 
+    function HiddenCleanup() { return null; }
+
     // JSX interception for direct component removal, empty DM replacement, and modal skipping
     if (typeof exports.jsx === "function" && typeof exports.jsxs === "function") {
       for (const key of ["jsx", "jsxs"]) {
         patchInstead(exports, key, (args, render) => {
           const [type, props] = args;
           const name = nameOf(type) ?? "";
+          const hide = () => render(HiddenCleanup, props?.key == null ? {} : { key: props.key }, ...args.slice(2));
 
-          // Notifications Bookmarks/Reminders buttons & rows
+          // Notifications Bookmarks/Reminders buttons & rows (never hide server channels!)
           if (FOR_LATER_COMPONENTS.has(name) || FOR_LATER_COMPONENT_RE.test(name)) {
-            return null;
+            return hide();
           }
-          if (props && /(?:IconButton|HeaderButton|NavButton|ActionSheetRow|TableRow|MenuRow|ListItem|Row|Button)/i.test(name)) {
+          if (props && !props.channel && !props.guildId &&
+              /(?:IconButton|HeaderButton|NavButton|ActionSheetRow|TableRow|MenuRow)$/i.test(name)) {
             const label = firstString(props.label, props.title, props.text, props.accessibilityLabel);
-            if (label && FOR_LATER_LABEL_RE.test(label)) return null;
+            if (label && FOR_LATER_LABEL_RE.test(label)) return hide();
             if (label && /^(?:soundboard|open soundboard|start an? activity|launch activity)$/i.test(label)) {
-              return null;
+              return hide();
             }
-            if (iconNameOf(props.icon ?? props.leadingIcon) === "SoundboardIcon") return null;
+            if (iconNameOf(props.icon ?? props.leadingIcon) === "SoundboardIcon") return hide();
           }
 
           // Add Friends Contact Sync cards
           if (CONTACT_SYNC_PROMO_COMPONENTS.has(name) || CONTACT_SYNC_PROMO_RE.test(name)) {
-            return null;
+            return hide();
           }
 
           // Voice Channel Soundboard & Activities buttons/panels/sheets
           if (VC_SLOP_COMPONENTS.has(name) || VC_SLOP_COMPONENT_RE.test(name)) {
-            return null;
+            return hide();
           }
 
           // Empty Messages Screen (prop-based EmptyState)
@@ -433,14 +437,15 @@ export function installCleanupHooks() {
 
             // 1. Empty Messages screen container ("DMs with superpowers")
             if (childTexts.some((t: string) => EMPTY_DM_TITLE_RE.test(t))) {
-              return cleanEmptyMessagesTree(render(...args));
+              const el = render(...args);
+              try { return cleanEmptyMessagesTree(el); } catch { return el; }
             }
 
             // 2. Add Friends "Find Your Friends" contact sync card
             if (childTexts.some((t: string) => /^find your friends$/i.test(t)) &&
                 childTexts.some((t: string) => /sync your phone contacts|find friends/i.test(t)) &&
                 !childTexts.some((t: string) => /add by username|copy link|qr code/i.test(t))) {
-              return null;
+              return hide();
             }
 
             // 3. Add Friends horizontal share row (has Copy Link / QR Code + per-app shortcuts)

@@ -54,8 +54,10 @@ const omit = new Set([
   "InAppReviewPrompt", "RateAppPrompt",
 ]);
 
-// Catch renamed Nitro/monetization/survey upsell components without touching core UI.
-const nitroSlopComponent = /(?:NitroUpsell|PremiumUpsell|PremiumMarketing|TrialOfferCard|TrialOfferBanner|BogoPromotion|OrbsUpsell|ShopUpsell|CollectiblesUpsell|GiftNitro|PremiumAnimatedGift|SuperReactionUpsell|BurstReactionUpsell|RoleSubscriptionUpsell|GuildBoostUpsell|ServerBoostUpsell|GuildPowerups|BoostProgressBar|QuestDock|CheckpointProfile|CheckpointGuilds|OrbWallet|Qualtrics|SentimentSurveyCard|CujSurveyCard|ReferralProgram|PremiumGroup)/;
+// Catch renamed Nitro/monetization/survey leaf UI components without ever
+// matching React Providers, Contexts, Containers, or wrappers with children.
+const nitroSlopComponent = /(?:NitroUpsell|PremiumUpsell|TrialOffer|BogoPromotion|OrbsUpsell|ShopUpsell|CollectiblesUpsell|GiftNitro|SuperReactionUpsell|BurstReactionUpsell|RoleSubscriptionUpsell|GuildBoostUpsell|ServerBoostUpsell|GuildPowerups|BoostProgressBar|QuestDock|CheckpointProfile|CheckpointGuilds|OrbWallet|Qualtrics|SentimentSurvey|CujSurvey|ReferralProgram|PremiumGroup)[A-Za-z0-9_]*(?:Upsell|Banner|Card|Modal|Sheet|Tooltip|Coachmark|Badge|Button|Divider|ProgressBar|Row)$/;
+const SAFE_WRAPPER_RE = /(?:Provider|Context|Wrapper|Boundary|Layout|Screen|Container|Root|Manager|Controller|Navigator)$/;
 
 const flags = [
   "useIsAppLauncherEnabled", "getIsAppLauncherEnabled",
@@ -135,7 +137,9 @@ export function installSurfaces() {
         patchInstead(exports, key, (args, render) => {
           const [type, props] = args;
           const name = nameOf(type);
-          if (omit.has(name) || (typeof name === "string" && nitroSlopComponent.test(name))
+          const isRegexSlop = typeof name === "string" && nitroSlopComponent.test(name)
+              && !SAFE_WRAPPER_RE.test(name) && props?.children == null;
+          if (omit.has(name) || isRegexSlop
               || (name === "UserProfileEditFormButton" && edits.test(props?.label))) {
             return render(HiddenRow, props?.key == null ? {} : {key: props.key}, ...args.slice(2));
           }

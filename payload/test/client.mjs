@@ -479,8 +479,9 @@ test("Google and third-party tracker hosts plus Nitro marketing endpoints are bl
     "https://discord.com/api/v10/billing/user-discount-offers",
     "https://discord.com/api/v10/users/@me/referrals",
     "https://discord.com/api/v10/premium-marketing/hero",
-    "https://discord.com/api/v10/guilds/12345/powerups",
-    "https://discord.com/api/v10/guilds/12345/role-subscriptions",
+    "https://discord.com/api/v10/guilds/12345/soundboard-sounds",
+    "https://discord.com/api/v10/soundboard-default-sounds",
+    "https://discord.com/api/v10/embedded-activities",
   ]) {
     assert.equal((await g.fetch(url)).barecordBlocked, true, `expected blocked: ${url}`);
   }
@@ -710,16 +711,16 @@ test("emoji picker hides unusable custom emojis for free users and preserves all
   currentUser = { id: "u1", premiumType: 0 };
   assert.deepEqual(menu.default().props.children.map(r => r.props.label), ["Copy Text"]);
 
-  // Nitro banners, purple dividers, and emoji purchase bottom sheets are omitted
+  // Nitro banners, purple dividers, and emoji purchase bottom sheets render null via a valid React element
   for (const comp of [
     function EmojiPickerNitroBanner() {},
     function EmojiPickerLockedDivider() {},
     function EmojiUpsellSheet() {},
   ]) {
-    assert.equal(runtime.jsx(comp, {}), null, `expected removed: ${comp.name}`);
+    assert.equal(runtime.jsx(comp, {}).type(), null, `expected removed: ${comp.name}`);
   }
-  assert.equal(runtime.jsx(function Banner() {}, { title: "Unlock every emoji with Nitro" }), null);
-  assert.equal(runtime.jsx(function Sheet() {}, { title: "Up your emoji game" }), null);
+  assert.equal(runtime.jsx(function Banner() {}, { title: "Unlock every emoji with Nitro" }).type(), null);
+  assert.equal(runtime.jsx(function Sheet() {}, { title: "Up your emoji game" }).type(), null);
 
   let openedSheet = null;
   const sheetMgr = { openLazy: (_loader, key) => { openedSheet = key; } };
@@ -936,8 +937,45 @@ test("notifications bookmarks/reminders, Add Friends, onboarding skip, empty mes
     vcControls.default().props.children.map(b => b.props.label),
     ["Mute", "Deafen", "Video", "Disconnect"],
   );
-  assert.equal(runtime.jsx(function SoundboardButton() {}, {}), null);
-  assert.equal(runtime.jsx(function VoicePanelActivityButton() {}, {}), null);
+  assert.equal(runtime.jsx(function SoundboardButton() {}, {}).type(), null);
+  assert.equal(runtime.jsx(function VoicePanelActivityButton() {}, {}).type(), null);
 });
+
+test("server providers, non-emoji guild categories, and channels named bookmarks/reminders stay intact", () => {
+  const load = boot();
+  const runtime = {
+    jsx: (type, props) => ({ type, props }),
+    jsxs: (type, props) => ({ type, props }),
+  };
+  load(runtime);
+
+  // Providers/Contexts wrapping server content must NEVER be swallowed by slop regexes
+  for (const Provider of [
+    function GuildPowerupsProvider() {},
+    function GuildPowerupsContextProvider() {},
+    function QuestDockVisibilityProvider() {},
+    function OrbWalletProvider() {},
+    function PremiumMarketingProvider() {},
+    function ReferralProgramWrapper() {},
+  ]) {
+    const child = element("GuildChannelList", {});
+    const el = runtime.jsx(Provider, { guildId: "123", children: child });
+    assert.equal(el.type, Provider, `provider must not be hidden: ${Provider.name}`);
+    assert.equal(el.props.children, child);
+  }
+
+  // Non-emoji guild channel categories must NOT be touched by emoji.ts
+  const guildCats = [{ id: "cat1", type: "GUILD", data: [{ id: "ch1", name: "general" }] }];
+  const chList = runtime.jsx(function GuildChannelList() {}, { categories: guildCats });
+  assert.equal(chList.props.categories, guildCats);
+  assert.equal(chList.props.categories[0].data.length, 1);
+
+  // Server channel rows named #bookmarks or #reminders must NOT be hidden
+  const bookmarkChannel = runtime.jsx(function ChannelRow() {}, { label: "bookmarks", guildId: "123" });
+  assert.equal(bookmarkChannel.type.name, "ChannelRow");
+  const reminderChannel = runtime.jsx(function ChannelRow() {}, { label: "reminders", channel: { id: "ch2" } });
+  assert.equal(reminderChannel.type.name, "ChannelRow");
+});
+
 
 

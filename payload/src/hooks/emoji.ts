@@ -57,13 +57,12 @@ const EMOJI_UPSELL_RE = /(?:EmojiPicker(?:Nitro|Premium|Upsell|Locked)|(?:Emoji|
 
 const EMOJI_UPSELL_SHEET_KEYS = /(?:emoji.*upsell|upsell.*emoji|nitro.*emoji|premium.*emoji.*upsell|emoji_picker_upsell)/i;
 
+function HiddenEmoji() { return null; }
+
 function isEmojiCategoryLike(cat: any): boolean {
   return Boolean(
     cat && typeof cat === "object" &&
-    ("isNitroLocked" in cat || "emojisDisabled" in cat ||
-      cat.type === "GUILD" || cat.type === "UNICODE" ||
-      cat.type === "RECENT" || cat.type === "TOP_GUILD_EMOJI" ||
-      cat.type === "FAVORITES")
+    ("isNitroLocked" in cat || "emojisDisabled" in cat || Array.isArray(cat.emojis))
   );
 }
 
@@ -92,14 +91,9 @@ export function filterEmojiCategories(
       continue;
     }
 
-    const listKey = Array.isArray(cat.emojis) ? "emojis"
-      : Array.isArray(cat.data) ? "data"
-      : Array.isArray(cat.items) ? "items"
-      : null;
-
-    if (listKey) {
+    if (Array.isArray(cat.emojis)) {
       const disabled: Set<any> | null = cat.emojisDisabled instanceof Set ? cat.emojisDisabled : null;
-      const source: any[] = cat[listKey];
+      const source: any[] = cat.emojis;
       const kept = source.filter((emoji: any) => {
         if (!emoji) return false;
         if (disabled && emoji.id != null && disabled.has(emoji.id)) return false;
@@ -114,7 +108,7 @@ export function filterEmojiCategories(
       const hadDisabled = disabled != null && disabled.size > 0;
       if (kept.length !== source.length || hadDisabled || cat.isNitroLocked) {
         changed = true;
-        const copy: any = { ...cat, [listKey]: kept, isNitroLocked: false };
+        const copy: any = { ...cat, emojis: kept, isNitroLocked: false };
         if (disabled) copy.emojisDisabled = new Set();
         if ("emojisPremiumLockedCount" in copy) copy.emojisPremiumLockedCount = 0;
         if ("emojiNitroLocked" in copy) copy.emojiNitroLocked = false;
@@ -126,7 +120,7 @@ export function filterEmojiCategories(
     }
 
     // Category header/nav item without an embedded emoji list: drop if locked.
-    if (cat.isNitroLocked) {
+    if (cat.isNitroLocked === true) {
       changed = true;
       continue;
     }
@@ -159,7 +153,8 @@ function sanitizeEmojiPickerProps(props: any): any {
     );
     if (filtered !== props.categories) ensure().categories = filtered;
   }
-  if (Array.isArray(props.lockedCategories) && props.lockedCategories.length > 0) {
+  if (Array.isArray(props.lockedCategories) && props.lockedCategories.length > 0 &&
+      props.lockedCategories.some(isEmojiCategoryLike)) {
     ensure().lockedCategories = [];
   }
   if (Array.isArray(props.nitroLockedCategories) && props.nitroLockedCategories.length > 0) {
@@ -293,15 +288,17 @@ export function installEmojiHooks() {
         patchInstead(exports, key, (args, render) => {
           const [type, props] = args;
           const name = nameOf(type);
-          if (typeof name === "string" && (EMOJI_UPSELL_COMPONENTS.has(name) || EMOJI_UPSELL_RE.test(name))) {
-            return null;
+          if (typeof name === "string" &&
+              (EMOJI_UPSELL_COMPONENTS.has(name) || (EMOJI_UPSELL_RE.test(name) && !/(?:Provider|Context|Wrapper)$/.test(name)))) {
+            return render(HiddenEmoji, props?.key == null ? {} : { key: props.key }, ...args.slice(2));
           }
           if (props && textMatchesUpsell(props)) {
-            return null;
+            return render(HiddenEmoji, props?.key == null ? {} : { key: props.key }, ...args.slice(2));
           }
           if (props && typeof props === "object" &&
-              (Array.isArray(props.categories) || Array.isArray(props.lockedCategories) ||
-               Array.isArray(props.nitroLockedCategories) || props.showLockedDivider === true)) {
+              ((Array.isArray(props.categories) && props.categories.some(isEmojiCategoryLike)) ||
+               Array.isArray(props.nitroLockedCategories) ||
+               props.showLockedDivider === true)) {
             const next = sanitizeEmojiPickerProps(props);
             if (next !== props) return render(type, next, ...args.slice(2));
           }
