@@ -1,0 +1,22 @@
+# Dependencies & build output
+node_modules/
+dist/
+build/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Secrets, signing keys, and environment files
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*password*
+*secret*
+*token*
+.env
+.env.*
+local.properties

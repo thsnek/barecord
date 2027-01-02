@@ -1,6 +1,8 @@
 import { installPrivacy } from "./hooks/privacy.ts";
 import { installAbout } from "./hooks/about.ts";
 import { installSurfaces } from "./hooks/surfaces.ts";
+import { installEmojiHooks } from "./hooks/emoji.ts";
+import { installCleanupHooks } from "./hooks/cleanup.ts";
 import { installStatusHooks } from "./hooks/status.ts";
 import { installProfileHooks } from "./hooks/profile.ts";
 import { initMetro } from "./metro.ts";
@@ -15,6 +17,8 @@ try {
     installPrivacy();
     installSettingsHooks();
     installAbout();
+    installEmojiHooks();
+    installCleanupHooks();
     installSurfaces();
     installStatusHooks();
     installProfileHooks();
